@@ -222,8 +222,9 @@ repository root, so `mcp.lock.json` must be committed.
 
 ## Roadmap
 
-- **v0.3** — streamable HTTP and legacy SSE transports (done).
-- **v0.4** — `--watch`, pre-commit hook, per-project policy (`policy.yaml`), SARIF export.
+- **v0.3** — streamable HTTP and legacy SSE transports, pre-commit hook (done).
+- **v0.4** — SARIF export for code scanning (on `main`, unreleased), `--watch`, per-project
+  policy (`policy.yaml`).
 - **v0.5** — compare two machines: what one has that the other does not.
 
 See [`docs/design.md`](docs/design.md) for the decisions behind v0.1.
