@@ -88,6 +88,53 @@ runs: no timestamps, sorted keys. The only exception is `startup_ms` in
 `probe`, which measures real process startup; `serve` speaks JSON-RPC instead of
 `--json`.
 
+### doctor
+
+`mcpcheck doctor --format sarif` writes the findings as a SARIF 2.1.0 document,
+so GitHub code scanning can show them inline on a pull request without parsing
+text. Each `DOC` id becomes one rule in the order it first appears, and every
+result carries a stable fingerprint so the same problem is not reported twice
+across runs. The document never contains `headers`, `env` or their values, and
+exit codes stay the same as for text output.
+
+```json
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "mcpcheck",
+          "version": "0.3.1",
+          "informationUri": "https://github.com/Matrinus/mcpcheck",
+          "rules": [
+            {
+              "id": "DOC002",
+              "shortDescription": {
+                "text": "Check the command, arguments and required env vars; `mcpcheck probe --only NAME` shows the error."
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "DOC002",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {"text": "exit: server exited with code 7"},
+          "locations": [
+            {"physicalLocation": {"artifactLocation": {"uri": "mcp.json"}}}
+          ],
+          "partialFingerprints": {"mcpcheckFinding/v1": "9f2b…"}
+        }
+      ]
+    }
+  ]
+}
+```
+
 ## How it works
 
 `mcpcheck` speaks JSON-RPC over stdio itself: one JSON message per line,

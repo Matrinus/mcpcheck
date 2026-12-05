@@ -6,6 +6,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- `mcpcheck doctor --format sarif` exports findings as a SARIF 2.1.0 document for
+  GitHub code scanning: one rule per `DOC` id in first-occurrence order, a
+  fingerprint per finding, and no header or env values in the output.
+
 ## [0.3.1] - 2026-12-05
 
 ### Added

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from mcpcheck import __version__, doctor
+from mcpcheck import __version__, doctor, sarif
 from mcpcheck.config import (
     discover_configs,
     load_documents,
@@ -191,6 +191,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     _add_timeout(doctor)
     doctor.add_argument(
+        "--format",
+        choices=("text", "sarif"),
+        default="text",
+        help="output format (default text)",
+    )
+    doctor.add_argument(
         "--json", action="store_true", dest="as_json", help="machine-readable output"
     )
     serve = commands.add_parser("serve", help="run mcpcheck as an MCP server over stdio")
@@ -339,6 +345,9 @@ def _cmd_verify(args: argparse.Namespace) -> int:
 
 
 def _cmd_doctor(args: argparse.Namespace) -> int:
+    if args.format == "sarif" and args.as_json:
+        print("--format sarif and --json are mutually exclusive", file=sys.stderr)
+        return 2
     servers, errors = servers_from(args.configs)
     for err in errors:
         print(f"{err['path']}: {err['message']}", file=sys.stderr)
@@ -347,7 +356,10 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         servers, results, errors, security=args.security, slow_ms=args.slow_ms
     )
     summary = doctor.summarize(findings)
-    if args.as_json:
+    if args.format == "sarif":
+        document = sarif.build_document(findings)
+        print(json.dumps(document, sort_keys=True, indent=2))
+    elif args.as_json:
         output = {"schema": 1, "findings": findings, "summary": summary}
         print(json.dumps(output, sort_keys=True, indent=2))
     elif findings:

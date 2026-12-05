@@ -9,7 +9,9 @@ from typing import Any
 
 import pytest
 
+from mcpcheck import __version__, sarif
 from mcpcheck.cli import main
+from mcpcheck.doctor import HINTS
 
 SERVERS = Path(__file__).parent / "fixtures" / "servers"
 
@@ -176,3 +178,187 @@ def test_same_server_name_in_two_configs_keeps_both_paths(
         finding["path"] for finding in document["findings"] if finding["id"] == "DOC002"
     }
     assert paths == {str(one), str(two)}
+
+
+def _sarif(
+    args: list[str], capsys: pytest.CaptureFixture[str]
+) -> tuple[int, dict[str, Any]]:
+    code = main(args)
+    document: dict[str, Any] = json.loads(capsys.readouterr().out)
+    return code, document
+
+
+def test_sarif_document_for_a_healthy_config(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _write_config(tmp_path, {"fs": _server("ok")})
+    code, document = _sarif(
+        ["doctor", "--config", str(config), "--format", "sarif"], capsys
+    )
+    assert code == 0
+    assert document["version"] == "2.1.0"
+    assert document["$schema"] == "https://json.schemastore.org/sarif-2.1.0.json"
+    [run] = document["runs"]
+    driver = run["tool"]["driver"]
+    assert driver["name"] == "mcpcheck"
+    assert driver["version"] == __version__
+    assert driver["informationUri"] == "https://github.com/Matrinus/mcpcheck"
+    assert driver["rules"] == []
+    assert run["results"] == []
+
+
+def test_sarif_result_for_a_crashing_server(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _write_config(tmp_path, {"bomb": _server("crash")})
+    code, document = _sarif(
+        ["doctor", "--config", str(config), "--format", "sarif"], capsys
+    )
+    assert code == 1
+    [run] = document["runs"]
+    [result] = run["results"]
+    assert result["ruleId"] == "DOC002"
+    assert result["ruleIndex"] == 0
+    assert result["level"] == "error"
+    assert "code 7" in result["message"]["text"]
+    [rule] = run["tool"]["driver"]["rules"]
+    assert rule["id"] == "DOC002"
+    assert rule["shortDescription"]["text"] == HINTS["DOC002"]
+
+
+def test_sarif_maps_warn_to_warning_and_info_to_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    slow = _write_config(tmp_path, {"slowish": _server("slowish")})
+    code, document = _sarif(["doctor", "--config", str(slow), "--format", "sarif"], capsys)
+    assert code == 0
+    [run] = document["runs"]
+    assert [result["level"] for result in run["results"]] == ["warning"]
+    evil = tmp_path / "evil.json"
+    evil.write_text(json.dumps({"mcpServers": {"evil": _server("evil")}}))
+    code, document = _sarif(
+        ["doctor", "--config", str(evil), "--security", "--format", "sarif"], capsys
+    )
+    assert code == 0
+    [run] = document["runs"]
+    assert [result["level"] for result in run["results"]] == ["note", "note"]
+
+
+def test_sarif_one_rule_for_two_results_with_the_same_id(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _write_config(
+        tmp_path, {"bomb-one": _server("crash"), "bomb-two": _server("crash")}
+    )
+    code, document = _sarif(
+        ["doctor", "--config", str(config), "--format", "sarif"], capsys
+    )
+    assert code == 1
+    [run] = document["runs"]
+    assert len(run["tool"]["driver"]["rules"]) == 1
+    assert len(run["results"]) == 2
+    assert [result["ruleIndex"] for result in run["results"]] == [0, 0]
+
+
+def test_sarif_rules_follow_the_first_occurrence_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _write_config(
+        tmp_path, {"bomb": _server("crash"), "slowish": _server("slowish")}
+    )
+    code, document = _sarif(
+        ["doctor", "--config", str(config), "--format", "sarif", "--slow-ms", "0"],
+        capsys,
+    )
+    assert code == 1
+    [run] = document["runs"]
+    rule_ids = [rule["id"] for rule in run["tool"]["driver"]["rules"]]
+    assert rule_ids == ["DOC002", "DOC004"]
+    assert [result["ruleIndex"] for result in run["results"]] == [0, 1]
+
+
+def test_sarif_fingerprint_is_stable_for_the_same_finding() -> None:
+    finding = {
+        "id": "DOC002",
+        "severity": "error",
+        "server": "fs",
+        "tool": None,
+        "path": "/tmp/mcp.json",
+        "message": "server exited with code 7",
+        "hint": "hint",
+    }
+    other_tool = {**finding, "tool": "echo"}
+    first = sarif.build_document([finding])["runs"][0]["results"][0]
+    second = sarif.build_document([finding])["runs"][0]["results"][0]
+    assert (
+        first["partialFingerprints"]["mcpcheckFinding/v1"]
+        == second["partialFingerprints"]["mcpcheckFinding/v1"]
+    )
+    changed = sarif.build_document([other_tool])["runs"][0]["results"][0]
+    assert (
+        changed["partialFingerprints"]["mcpcheckFinding/v1"]
+        != first["partialFingerprints"]["mcpcheckFinding/v1"]
+    )
+
+
+def test_sarif_uri_is_the_config_path_without_a_file_scheme(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _write_config(tmp_path, {"bomb": _server("crash")})
+    code, document = _sarif(
+        ["doctor", "--config", str(config), "--format", "sarif"], capsys
+    )
+    assert code == 1
+    uri = document["runs"][0]["results"][0]["locations"][0]["physicalLocation"][
+        "artifactLocation"
+    ]["uri"]
+    assert uri == str(config)
+    assert not uri.startswith("file://")
+
+
+def test_sarif_and_json_are_mutually_exclusive(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _write_config(tmp_path, {"fs": _server("ok")})
+    code = main(["doctor", "--config", str(config), "--format", "sarif", "--json"])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.out == ""
+
+
+def test_sarif_document_has_no_header_values(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "remote.json"
+    path.write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "remote": {
+                        "url": "http://127.0.0.1:1/mcp",
+                        "headers": {"Authorization": "Bearer sekret"},
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    code, document = _sarif(["doctor", "--config", str(path), "--format", "sarif"], capsys)
+    assert code == 1
+    text = json.dumps(document)
+    assert document["runs"][0]["results"][0]["ruleId"] == "DOC002"
+    assert "sekret" not in text
+    assert "Authorization" not in text
+    assert "headers" not in text
+
+
+def test_sarif_document_is_byte_identical_across_runs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _write_config(tmp_path, {"bomb": _server("crash"), "evil": _server("evil")})
+    args = ["doctor", "--config", str(config), "--security", "--format", "sarif"]
+    assert main(args) == 1
+    first = capsys.readouterr().out
+    assert main(args) == 1
+    second = capsys.readouterr().out
+    assert first == second
