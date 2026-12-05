@@ -635,3 +635,68 @@ Plus jedno zdanie: hook uruchamia `verify` w katalogu repo, więc `mcp.lock.json
 Bez zależności YAML w runtime — test 1/2 czytają plik tekstowo.
 
 **Akceptacja:** 4 wiersze zielone; `make check`; hook ma ścieżki jawne; README i hook mówią to samo.
+
+## Z12 — SARIF 2.1.0 dla `doctor`
+
+Cel: findings doctora widoczne w GitHub code scanning (inline w PR) bez parsowania tekstu.
+
+### CLI
+
+`mcpcheck doctor --format sarif` → jedno `sarif` na stdout, exit codes bez zmian.
+`--format` przyjmuje tylko `text` (domyślnie) i `sarif`. `--format sarif` razem z `--json` → błąd
+argumentów, exit 2 (nie zgadujemy, który format wygrał).
+
+### Kształt dokumentu
+
+```json
+{
+  "version": "2.1.0",
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [{
+    "tool": {"driver": {"name": "mcpcheck", "version": "<__version__>",
+                        "informationUri": "https://github.com/Matrinus/mcpcheck",
+                        "rules": [{"id": "DOC002", "shortDescription": {"text": "<HINTS[DOC002]>"}}]}},
+    "results": [{
+      "ruleId": "DOC002", "ruleIndex": 0, "level": "error",
+      "message": {"text": "<message findingu>"},
+      "locations": [{"physicalLocation": {"artifactLocation": {"uri": "<ścieżka configu>"}}}],
+      "partialFingerprints": {"mcpcheckFinding/v1": "<sha256>"}
+    }]
+  }]
+}
+```
+
+- `level`: `error`→`error`, `warn`→`warning`, `info`→`note`.
+- `rules`: po jednym wpisie na **występujący** `id`, w kolejności pierwszego wystąpienia;
+  `ruleIndex` w wyniku wskazuje na ten wpis.
+- `partialFingerprints["mcpcheckFinding/v1"]` = sha256 z `id|server|tool` (pusty `tool` jako `""`) —
+  ten sam finding w kolejnych runach nie tworzy duplikatów w GitHubie.
+- `uri`: ścieżka pliku configu bez prefiksu `file://`; brak `region` (findings nie mają linii).
+- Pusty wynik (zdrowy config) → `results: []`, `rules: []`, exit 0.
+
+### Sekrety
+
+Dokument nie może zawierać `headers`, `env` ani ich wartości. Ścieżki lokalne są OK (to wejście).
+
+### Testy — `tests/test_cli_doctor.py` (nowe przypadki)
+
+| # | przypadek | oczekiwanie |
+|---|---|---|
+| 1 | zdrowy config | `results == []`, `rules == []`, exit 0 |
+| 2 | config z padającym serwerem | 1 wynik `DOC002`, `level=error`, exit 1 |
+| 3 | `warn` → `warning`, `info` → `note` | mapowanie warstw |
+| 4 | dwa serwery, ten sam `id` | 1 reguła, 2 wyniki, `ruleIndex` == 0 |
+| 5 | dwa różne `id` | 2 reguły, kolejność pierwszego wystąpienia |
+| 6 | fingerprint | ta sama para (id,serwer,tool) → ten sam hash w dwóch runach; inne `tool` → inny |
+| 7 | `uri` | równa ścieżce z `--config`, bez `file://` |
+| 8 | `--format sarif --json` | exit 2, nic na stdout |
+| 9 | brak nagłówków | dokument nie zawiera wartości z `headers` |
+| 10 | determinizm | dwa runy bajtowo identyczne |
+
+### Dokumentacja
+
+README, sekcja `doctor`: trzy zdania w prozie + przykładowy wycięty fragment JSON w bloku
+`json` (bez linii zaczynającej się od `mcpcheck `, żeby nie ruszać `demo.sh`).
+CHANGELOG: wpis w `[Unreleased]`.
+
+**Akceptacja:** 10 wierszy zielonych; `make check`; `demo.sh` bez zmian; `--json` bez zmian.
