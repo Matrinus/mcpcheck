@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from mcpcheck import __version__
+from mcpcheck import __version__, doctor
 from mcpcheck.config import (
     ConfigError,
     discover_configs,
@@ -152,6 +152,46 @@ def _build_parser() -> argparse.ArgumentParser:
         "--json", action="store_true", dest="as_json", help="machine-readable output"
     )
     _add_timeout(verify)
+    doctor = commands.add_parser("doctor", help="aggregate findings and security hints")
+    doctor.add_argument(
+        "--config",
+        action="append",
+        dest="configs",
+        type=Path,
+        metavar="PATH",
+        help="config file to read instead of discovery (repeatable)",
+    )
+    doctor.add_argument(
+        "--discover",
+        action="store_true",
+        help="use config discovery (the default when --config is absent)",
+    )
+    doctor.add_argument(
+        "--security",
+        action="store_true",
+        help="add heuristic DOC006/DOC007 findings",
+    )
+    doctor.add_argument(
+        "--strict", action="store_true", help="exit 1 on warnings as well as errors"
+    )
+    doctor.add_argument(
+        "--slow-ms",
+        type=int,
+        default=1000,
+        metavar="MS",
+        help="startup slower than this is a DOC004 warning (default 1000)",
+    )
+    doctor.add_argument(
+        "--concurrency",
+        type=int,
+        default=4,
+        metavar="N",
+        help="servers probed in parallel (default 4)",
+    )
+    _add_timeout(doctor)
+    doctor.add_argument(
+        "--json", action="store_true", dest="as_json", help="machine-readable output"
+    )
     return parser
 
 
@@ -315,6 +355,29 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     return 1 if fails_policy(changes, args.fail_on) else 0
 
 
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    servers, errors = _servers_from(args.configs)
+    for err in errors:
+        print(f"{err['path']}: {err['message']}", file=sys.stderr)
+    results = probe_all(servers, timeout=args.timeout, concurrency=args.concurrency)
+    findings = doctor.build_findings(
+        servers, results, errors, security=args.security, slow_ms=args.slow_ms
+    )
+    summary = doctor.summarize(findings)
+    if args.as_json:
+        output = {"schema": 1, "findings": findings, "summary": summary}
+        print(json.dumps(output, sort_keys=True, indent=2))
+    elif findings:
+        for line in doctor.format_findings(findings):
+            print(line)
+        print(
+            f"{summary['error']} errors, {summary['warn']} warnings, {summary['info']} info"
+        )
+    else:
+        print("no findings")
+    return 1 if doctor.fails(findings, strict=args.strict) else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -326,6 +389,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_lock(args)
     if args.command == "verify":
         return _cmd_verify(args)
+    if args.command == "doctor":
+        return _cmd_doctor(args)
     parser.print_help()
     return 2
 

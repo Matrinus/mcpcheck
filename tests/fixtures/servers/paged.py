@@ -26,6 +26,20 @@ PAGES = {
 }
 
 
+if "echo" in sys.argv[1:]:
+    PAGES[None] = (
+        [
+            *PAGES[None][0],
+            {
+                "name": "echo",
+                "description": "Echo the input back",
+                "inputSchema": {"type": "object"},
+            },
+        ],
+        PAGES[None][1],
+    )
+
+
 def send(payload):
     print(json.dumps(payload), flush=True)
 
