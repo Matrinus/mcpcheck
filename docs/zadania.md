@@ -489,3 +489,102 @@ Cel: agent może sam sprawdzić swoje środowisko, a projekt jest widoczny w rej
 **Akceptacja:** 12 testów z tabeli zielonych; `mcpcheck serve` widoczny w `mcpcheck probe` jako serwer
 z dwoma narzędziami (wpis w testowym configu); stdout czysty; `server.json` parsuje się i przechodzi
 lokalną walidację schematu (jeśli `mcp-publisher` jest w PATH, użyj `mcp-publisher validate`).
+
+## Z10 — transport HTTP (streamable) i SSE (legacy) w `probe`
+
+Cel: serwery zdalne przestają być `unsupported`. Zakres **tylko probe/lock/verify/doctor** — bez OAuth.
+
+### Rozpoznawanie transportu (config.py)
+
+| wejście | transport |
+|---|---|
+| `command` obecny | `stdio` (bez zmian) |
+| `url` + `type: "http"` / `"streamable-http"` | `http` |
+| `url` + `type: "sse"` | `sse` |
+| `url` bez `type`, ścieżka kończy się `/sse` | `sse` |
+| `url` bez `type`, inna ścieżka | `http` |
+
+Walidacja: schemat `url` tylko `http`/`https` (inaczej błąd configu), `headers` musi być obiektem
+string→string, `${VAR}` w `headers` rozwija się tak samo jak w `env`. `stdio` bez `command` → błąd jak dziś.
+Usuń stałą `HTTP_ERROR` i ścieżkę „unsupported transport (v0.2)”.
+
+**Sekrety:** w JSON-ach wychodzi `header_keys` (posortowane nazwy), nigdy `headers`. `public_server()`
+i `public_result()` muszą usuwać `headers` tak samo jak `env`. W komunikatach błędów nie może pojawić
+się wartość żadnego nagłówka (redaguj `Authorization`, `Cookie`, `*token*`, `*key*` → `<redacted>`).
+
+### Nowy moduł `src/mcpcheck/http_session.py`
+
+Klasa `HttpSession(url, headers, transport)` z tym samym interfejsem co `Session`:
+`start(timeout)`, `request(method, params=None, timeout=None)`, `close()`, atrybuty
+`server_info`, `protocol_version`, `startup_ms`, `skipped_lines`. Tylko stdlib (`urllib.request`,
+`http.client`, `ssl`, `json`). Zero zależności.
+
+**Streamable HTTP (`transport="http"`):**
+- `POST url`, nagłówki: `Content-Type: application/json`, `Accept: application/json, text/event-stream`,
+  `User-Agent: mcpcheck/<version>`; po `initialize` dochodzą `Mcp-Session-Id` (jeśli serwer go zwrócił)
+  i `MCP-Protocol-Version`.
+- odpowiedź: `application/json` → jedno obiekt JSON-RPC; `text/event-stream` → czytaj eventy aż do
+  `data:` z pasującym `id`, resztę pomiń (`skipped_lines += 1`); inny content-type → błąd `protocol`.
+- `notifications/initialized` → POST bez `id`, oczekuj 2xx i pustego ciała.
+- **nie otwieramy** strumienia GET (server-initiated) — świadoma decyzja, opisz w `docs/design.md`.
+- 3xx: podążaj (max 3), zachowując metodę i ciało dla 307/308; 401/403 → błąd `http` z kodem
+  i hintem „server requires auth: set headers”; 404 po initialize → „session expired”.
+- `Mcp-Session-Id` z nagłówka odpowiedzi na `initialize`; brak przy kolejnym żądaniu → błąd `protocol`.
+
+**Legacy SSE (`transport="sse"`):**
+- `GET url` z `Accept: text/event-stream`; pierwszy event `endpoint` z `data:` = URL POST
+  (względny → rozwiązany względem `url`); potem POST-y JSON-RPC bez `id` w ciele HTTP, odpowiedzi
+  przychodzą w strumieniu GET jako `event: message` + `data: {...}`; dopasowanie po `id`,
+  inne eventy → `skipped_lines += 1`.
+
+**Błędy:** `TransportError(kind, message)` z kind `connect` (DNS/refused/TLS), `timeout`, `protocol`,
+`http`. Timeout liczony per operacja (socket timeout + deadline całości), nie jeden globalny.
+
+### probe.py
+
+`probe_server` wybiera sesję po `transport`; reszta logiki (paginacja, hashe, `duplicate_tools`,
+`resource_count`, `skipped_lines`) bez zmian. `startup_ms` dla HTTP = czas do odpowiedzi na `initialize`.
+Statusy: `ok`, `error`, `timeout` (bez `unsupported`).
+
+### doctor.py
+
+**DOC008 zmienia znaczenie** (ID zostaje, bez przenumerowania): `sse` → `info`
+„legacy SSE transport; prefer streamable http”, `http` → brak findingu. Zaktualizuj hint DOC008
+i testy, które zakładały „HTTP unsupported”.
+
+### Testy — fixture `tests/fixtures/servers/http_server.py`
+
+Serwer na `ThreadingHTTPServer`, port 0 (testy startują go w wątku i podają URL). Endpointy
+sterowane query stringiem: `/mcp?mode=json|sse|paged|fail401|fail500|badtype|slow|redirect`,
+`/sse?legacy=1`, `/messages`. Zero sieci zewnętrznej.
+
+| # | przypadek | oczekiwanie |
+|---|---|---|
+| 1 | streamable, odpowiedzi JSON | `status=ok`, 2 narzędzia |
+| 2 | streamable, odpowiedzi SSE (`data:` + puste linie) | `status=ok`, 2 narzędzia |
+| 3 | streamable + `nextCursor` | 3 narzędzia scalone |
+| 4 | serwer wymaga `Mcp-Session-Id` po initialize | ok (dowód, że nagłówek jest wysyłany) |
+| 5 | 401 z `Authorization: Bearer sekret` | `error`, kod 401 w treści, **brak** „sekret” w wyniku |
+| 6 | 500 | `error`, kod 500 |
+| 7 | `Content-Type: text/plain` | `error`, kind protocol |
+| 8 | `slow` 3 s, timeout 0,5 s | `timeout`, czas < 2 s |
+| 9 | 307 → `/mcp?mode=json` | `ok` |
+| 10 | legacy `/sse` + endpoint + `event: message` | `ok`, 2 narzędzia |
+| 11 | port zamknięty | `error`, kind connect, < 2 s |
+| 12 | `probe --json` | brak klucza `headers`, jest `header_keys` |
+| 13 | `doctor` dla `http` i `sse` | `http` bez findingu, `sse` → DOC008 info |
+| 14 | `lock` + `verify` na serwerze http | lock zapisany, verify bez zmian (exit 0) |
+| 15 | `ftp://` w `url` | błąd configu (exit 2 w `config`) |
+
+### Dokumentacja i wersja
+
+- README: `What it does not do` — usuń punkt o HTTP/SSE, zostaw OAuth; Roadmap: HTTP przenieś do v0.3
+  (wydane), zostają `--watch`, pre-commit, polityka, SARIF.
+- `docs/design.md`: decyzje — brak GET streamu, brak resumability, brak OAuth, redakcja nagłówków.
+- `docs/mcp-server.md`: bez zmian funkcjonalnych (serve nadal tylko stdio).
+- wersja `0.3.0` w `pyproject.toml`, `__init__.py`, `server.json`; CHANGELOG `[0.3.0]`.
+  **Nie twórz taga.**
+
+**Akceptacja:** 15 wierszy tabeli zielonych; `make check`; `bash demo.sh` bez zmian (nadal stdio);
+`mcpcheck probe` na prawdziwym `https://` (jeśli sieć w testach jest niedozwolona, pomiń — nie mockuj
+sukcesu); w `--json` nie ma nagłówków ani env.
