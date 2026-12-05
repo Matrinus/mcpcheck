@@ -211,3 +211,24 @@ def test_unknown_keys_are_preserved_in_extra() -> None:
         {"mcpServers": {"fs": {"command": "npx", "timeout": 30}}}, Path("x.json")
     )
     assert server["extra"] == {"timeout": 30}
+
+
+def test_sse_endpoint_is_detected_without_an_explicit_type() -> None:
+    """Legacy servers often omit `type`; the `/sse` endpoint is the only hint."""
+    config = {
+        "mcpServers": {
+            "plain": {"url": "https://example.test/sse"},
+            "query": {"url": "https://example.test/sse?key=1"},
+            "nested": {"url": "https://example.test/api/sse/"},
+            "streamable": {"url": "https://example.test/mcp"},
+            "lookalike": {"url": "https://example.test/ssefoo"},
+        }
+    }
+    transports = {server["name"]: server["transport"] for server in validate_config(config)}
+    assert transports == {
+        "plain": "sse",
+        "query": "sse",
+        "nested": "sse",
+        "streamable": "http",
+        "lookalike": "http",
+    }

@@ -6,6 +6,21 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-05
+
+### Added
+
+- Streamable HTTP transport for remote servers: JSON and `text/event-stream` responses,
+  `Mcp-Session-Id` handling, `MCP-Protocol-Version` on follow-up requests, up to three redirects
+  and per-request deadlines. `probe`, `lock`, `verify` and `doctor` all work with remote servers.
+- Legacy SSE transport (`GET /sse` + `event: endpoint` + POST to the advertised endpoint).
+- Static `headers` in configs, with `${VAR}` expansion; JSON output exposes `header_keys` only,
+  and header values are redacted from error messages.
+
+### Changed
+
+- `doctor` DOC008 no longer claims HTTP is unsupported; it now flags legacy SSE as deprecated.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added

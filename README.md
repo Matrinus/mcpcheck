@@ -9,7 +9,7 @@ diff tool schemas in CI so your agent does not silently gain or lose abilities.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
-**Status: v0.2.0**
+**Status: v0.3.0**
 
 <!-- mcp-name: io.github.Matrinus/mcpcheck -->
 
@@ -101,8 +101,8 @@ secrets stay out of logs and CI output.
 
 ## What it does not do
 
-- Legacy SSE transport (the pre-2025 `/sse` + `event: endpoint` handshake) — those servers are
-  reported as `unsupported`; streamable HTTP is supported.
+- Legacy SSE transport (the pre-2025 `/sse` + `event: endpoint` handshake): supported, but
+  deprecated upstream — prefer streamable HTTP where the server offers both.
 - OAuth or any interactive auth; a remote server that needs a browser login cannot be probed
   (static `headers` work).
 - Tools are never called, so it cannot tell you whether a tool *works*.
@@ -158,8 +158,8 @@ so registry-aware clients and catalogs can find and install it.
 
 ## Roadmap
 
-- **v0.3** — streamable HTTP transport (done), legacy SSE, `--watch`, pre-commit hook.
-- **v0.4** — per-project policy (`policy.yaml`), SARIF export for code scanning.
+- **v0.3** — streamable HTTP and legacy SSE transports (done).
+- **v0.4** — `--watch`, pre-commit hook, per-project policy (`policy.yaml`), SARIF export.
 - **v0.5** — compare two machines: what one has that the other does not.
 
 See [`docs/design.md`](docs/design.md) for the decisions behind v0.1.

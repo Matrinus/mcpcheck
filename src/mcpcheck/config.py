@@ -143,7 +143,7 @@ def _string_headers(value: Any, path: Path | None, name: str) -> dict[str, str]:
     return {key: expand_env(item) for key, item in sorted(value.items())}
 
 
-def _url_transport(entry: dict[str, Any], path: Path | None, name: str) -> str:
+def _url_transport(entry: dict[str, Any], url: str, path: Path | None, name: str) -> str:
     declared = entry.get("type")
     if declared is not None:
         if not isinstance(declared, str):
@@ -154,7 +154,8 @@ def _url_transport(entry: dict[str, Any], path: Path | None, name: str) -> str:
         if normalized == "sse":
             return "sse"
         raise ConfigError(path, name, f"unknown transport type: {declared}")
-    return "http"
+    # Legacy servers are told apart by their endpoint: `/sse` (with or without a query).
+    return "sse" if urlsplit(url).path.rstrip("/").endswith("/sse") else "http"
 
 
 def _validated_url(value: Any, path: Path | None, name: str) -> str:
@@ -196,9 +197,10 @@ def validate_config(cfg: dict[str, Any], path: Path | None = None) -> list[dict[
             server["command"] = expand_env(command)
         else:
             headers = _string_headers(entry.get("headers", {}), path, name)
-            server["transport"] = _url_transport(entry, path, name)
+            validated_url = _validated_url(url, path, name)
+            server["transport"] = _url_transport(entry, validated_url, path, name)
             server["command"] = None
-            server["url"] = _validated_url(url, path, name)
+            server["url"] = validated_url
             server["headers"] = headers
             server["header_keys"] = sorted(headers)
         if extra:

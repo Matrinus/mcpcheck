@@ -2,6 +2,14 @@
 
 ## Decisions
 
+**Remote transports get no server-initiated stream.** MCP allows a GET stream (streamable HTTP)
+and resumability via `Last-Event-ID`; `mcpcheck` opens neither. Probing only needs request/response,
+and a long-lived stream would keep sockets open in CI for no benefit.
+
+**Header values never leave the process.** Configs may carry `Authorization`; JSON output exposes
+`header_keys` only, and error messages redact anything that looks like a token. A checker that
+prints secrets is worse than no checker.
+
 **Own JSON-RPC client instead of an MCP SDK.** The SDK versions move quickly and
 drag in a runtime we do not need. A stdio JSON-RPC client is ~200 lines, has no
 dependencies, and works with every server that can be started as a process.

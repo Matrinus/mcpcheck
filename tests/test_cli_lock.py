@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -43,7 +44,11 @@ def _lock(
 def test_lock_matches_golden(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     config = _write_config(tmp_path, {"fs": _server("ok")})
     output = _lock(tmp_path, config)
-    assert output.read_bytes() == GOLDEN.read_bytes()
+    # The tool version is the only line that changes on release; everything else is frozen.
+    strip = lambda data: re.sub(
+        rb'"generated_by": "mcpcheck [^"]+"', b'"generated_by": "x"', data
+    )
+    assert strip(output.read_bytes()) == strip(GOLDEN.read_bytes())
     assert "wrote" in capsys.readouterr().out
 
 
