@@ -1,69 +1,128 @@
 # mcpcheck
 
-**Diagnose and lock your MCP setup.** Validate configs, probe servers, and diff
-tool schemas in CI so your agent does not silently gain or lose abilities.
+Diagnose and lock your MCP setup: validate configs, probe servers over stdio, and
+diff tool schemas in CI so your agent does not silently gain or lose abilities.
 
-> **Status: v0.1 in development.** The CLI contract below is the specification
-> being implemented (see [`docs/zadania.md`](docs/zadania.md)). Watch the repo
-> to follow the first release.
+[![CI](https://github.com/Matrinus/mcpcheck/actions/workflows/ci.yml/badge.svg)](https://github.com/Matrinus/mcpcheck/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
-## Why
+**Status: v0.1.0**
 
-Model Context Protocol configs fail quietly. A server does not start because
-`npx` is missing or `${GITHUB_TOKEN}` is unset — the agent simply "has no tools"
-and nobody sees an error. A server updates and changes its tool list, so your
-agent gains `write_file` overnight. Two servers expose the same tool name and the
-model picks one at random. Startup takes eight seconds and nobody measured it.
+## Demo
 
-`mcpcheck` answers one question: **what can my agent do right now, and what
-changed since yesterday?**
+```text
+# demo: two fixture servers (ok.py, evil.py) in a temporary directory
+
+$ mcpcheck config --config mcp.json
+mcp.json (claude)
+  fs: stdio
+  risky: stdio
+
+$ mcpcheck probe --config mcp.json
+name                 status        startup  tools
+fs                   ok               11ms      2
+risky                ok               11ms      1
+
+$ mcpcheck lock --config mcp.json -o mcp.lock.json
+wrote mcp.lock.json
+
+$ mcpcheck verify --config mcp.json --lock mcp.lock.json
+no changes
+
+$ mcpcheck verify --config mcp-v2.json --lock mcp.lock.json
+~ fs.echo
+0 added, 0 removed, 1 changed
+
+$ mcpcheck doctor --config mcp.json --security
+info DOC006 risky.exec_shell (mcp.json): tool name looks like it executes or writes: exec_shell
+  hint: Disable this tool for untrusted models or scope what it can reach. Treat this as a signal, not a verdict: heuristic, review manually.
+info DOC007 risky.exec_shell (mcp.json): description contains "ignore previous": exec_shell
+  hint: Inspect the description and consider pinning the server version. Treat this as a signal, not a verdict: heuristic, review manually.
+0 errors, 0 warnings, 2 info
+
+all 6 steps behaved as expected
+```
+
+The transcript above is the output of [`demo.sh`](demo.sh) on the fixture servers:
+config and probe see both servers, the lock matches, a changed schema turns
+`verify` red, and `doctor --security` flags the risky tool as info only.
+
+## Install
+
+```bash
+pipx install mcpcheck
+pip install mcpcheck
+```
+
+`pipx` keeps the CLI in its own environment (recommended); `pip` installs it into
+the current one. Python 3.11 or newer.
+
+## Quickstart
+
+```bash
+mcpcheck config --config mcp.json                # validate the config and resolve ${VAR}
+mcpcheck probe --config mcp.json                 # start each server and read its tools
+mcpcheck lock --config mcp.json -o mcp.lock.json # record schemas in a lockfile
+mcpcheck verify --config mcp.json --lock mcp.lock.json # compare live tools with the lock
+mcpcheck doctor --config mcp.json --security     # aggregate findings and security hints
+```
 
 ## What it does
 
-```bash
-mcpcheck config   # discover and validate configs, resolve ${VAR}, show errors
-mcpcheck probe    # start each server (stdio), list tools + resources, measure startup
-mcpcheck lock     # write mcp.lock.json with canonical schema hashes
-mcpcheck verify   # fail (exit 1) when a server's tools changed vs the lockfile
-mcpcheck doctor   # aggregate: broken configs, collisions, slow starts, risky tools
-```
+| command  | returns                                                                 | exit code |
+| -------- | ----------------------------------------------------------------------- | --------- |
+| `config` | discovered/validated configs, resolved env, config errors                | 0, 1      |
+| `probe`  | per-server status, startup ms, tools, schema hashes, resources           | 0, 1, 2   |
+| `lock`   | writes `mcp.lock.json` for servers that answered                         | 0, 2, 3   |
+| `verify` | added / removed / changed tools versus the lockfile                      | 0, 1, 2, 3 |
+| `doctor` | findings `DOC001`–`DOC009` with severity and an actionable hint          | 0, 1, 2   |
 
-Example CI step:
+`--json` is available on every command and is byte-stable across runs (no
+timestamps, sorted keys).
 
-```yaml
-- uses: Matrinus/mcpcheck@v1
-  with:
-    config: .mcp.json
-    lock: mcp.lock.json
-    fail-on: any
-```
+## How it works
 
-## Design in one paragraph
-
-`mcpcheck` speaks JSON-RPC over stdio itself — it does not depend on an MCP SDK,
-so it does not break when the SDK moves, and it can talk to any server that can be
-started as a process. It **never calls tools**; it only asks for their schemas.
-The lockfile stores a SHA-256 of each tool's canonical JSON schema, so a release
-that adds a parameter is visible in a diff, not in production behaviour.
+`mcpcheck` speaks JSON-RPC over stdio itself: one JSON message per line,
+`initialize` + `notifications/initialized`, a deadline on every read, and a
+process-group kill on timeout or close. It then sends `tools/list` (following
+`nextCursor`) and `resources/list`. Each tool is hashed as the SHA-256 of its
+canonical JSON schema with sorted keys, so a new parameter changes the hash while
+reformatting the config does not. Environment values are expanded and handed to
+the child process, but never serialized: `--json` carries only `env_keys`, so
+secrets stay out of logs and CI output.
 
 ## What it does not do
 
-- HTTP/SSE and OAuth servers: detected and reported as `unsupported` (v0.2).
-- It does not execute tools, so it cannot tell you whether a tool *works*.
-- The `--security` checks are heuristics (names, descriptions), not an audit.
+- HTTP/SSE transports — remote servers are reported as `unsupported` (v0.2).
+- OAuth or any interactive auth; a server that needs a browser cannot be probed.
+- Tools are never called, so it cannot tell you whether a tool *works*.
+- The `--security` checks are heuristics on names and descriptions, not an audit.
+- Linux and macOS only in v0.1.
+
+## Exit codes
+
+| code | meaning                                                                   |
+| ---- | ------------------------------------------------------------------------- |
+| 0    | success; changes outside the `--fail-on` policy are still printed          |
+| 1    | config errors, unreachable servers, findings (with `--strict` also warns), or changes inside the policy |
+| 2    | usage error, unreadable or invalid config/lockfile                       |
+| 3    | a server did not respond during `lock`/`verify`, so nothing was compared  |
 
 ## Roadmap
 
-- **v0.1** — config validation, stdio probing, lockfile + verify, doctor, Action.
 - **v0.2** — HTTP/SSE transports, `--watch`, pre-commit hook.
 - **v0.3** — per-project policy (`policy.yaml`), SARIF export for code scanning.
 - **v0.4** — compare two machines: what one has that the other does not.
 
+See [`docs/design.md`](docs/design.md) for the decisions behind v0.1.
+
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). `good first issue` marks self-contained
-work — new config formats and new doctor rules are designed to be small.
+See [CONTRIBUTING.md](CONTRIBUTING.md). New config formats and new doctor rules
+are designed to be small, self-contained contributions; `make check` must pass
+and `bash demo.sh` must stay green.
 
 ## License
 
-MIT.
+MIT — see [LICENSE](LICENSE).

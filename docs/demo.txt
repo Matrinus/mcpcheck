@@ -1,0 +1,30 @@
+# demo: two fixture servers (ok.py, evil.py) in a temporary directory
+
+$ mcpcheck config --config mcp.json
+mcp.json (claude)
+  fs: stdio
+  risky: stdio
+
+$ mcpcheck probe --config mcp.json
+name                 status        startup  tools
+fs                   ok               16ms      2
+risky                ok               15ms      1
+
+$ mcpcheck lock --config mcp.json -o mcp.lock.json
+wrote mcp.lock.json
+
+$ mcpcheck verify --config mcp.json --lock mcp.lock.json
+no changes
+
+$ mcpcheck verify --config mcp-v2.json --lock mcp.lock.json
+~ fs.echo
+0 added, 0 removed, 1 changed
+
+$ mcpcheck doctor --config mcp.json --security
+info DOC006 risky.exec_shell (mcp.json): tool name looks like it executes or writes: exec_shell
+  hint: Disable this tool for untrusted models or scope what it can reach. Treat this as a signal, not a verdict: heuristic, review manually.
+info DOC007 risky.exec_shell (mcp.json): description contains "ignore previous": exec_shell
+  hint: Inspect the description and consider pinning the server version. Treat this as a signal, not a verdict: heuristic, review manually.
+0 errors, 0 warnings, 2 info
+
+all 6 steps behaved as expected

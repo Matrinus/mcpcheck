@@ -19,6 +19,28 @@ prompts. Both deserve a human decision, so the default is the strict one.
 **No daemon, no cache.** Every command re-reads the config and probes on demand.
 Caching would make `verify` lie.
 
+**Env values stay in memory, only `env_keys` is serialized.** The child process
+needs the expanded `${VAR}` values to start, but configs routinely hold tokens.
+Anything printed by `config`/`probe`/`doctor --json` is copied into CI logs, so the
+public form of a server drops `env`; only its key names survive.
+
+**`config_path` is internal, but `doctor` shows it.** The probe JSON omits the file
+a server came from — it is not part of a probe result. Findings cannot: two servers
+with the same name in different config files are otherwise indistinguishable, and
+the user cannot tell which file to fix. `doctor` therefore carries `path` per finding.
+
+**The lockfile has no timestamp.** A timestamp would make `mcp.lock.json` differ on
+every regeneration, turning a real schema change into noise in review. The file
+changes only when a tool, its schema or its description changes.
+
+**`verify` does not diff servers that failed to answer (exit 3).** A half diff is
+worse than no diff: it reports tools removed simply because a server timed out, and
+a red CI run points at the wrong thing. Nothing is compared, and the command says so.
+
+**No `tools/call` anywhere in the codebase.** Tools are read (`tools/list`), hashed
+and diffed; they are never invoked. That keeps the checker side-effect free and safe
+to run on every push, and it is the reason `mcpcheck` cannot tell whether a tool works.
+
 ## Rejected alternatives
 
 - *Parse configs only, no probing* — misses the most common failure (unset env var,
