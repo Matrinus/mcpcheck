@@ -6,6 +6,17 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-05
+
+### Added
+
+- A `.pre-commit-hooks.yaml` so `mcpcheck-verify` can be added to `.pre-commit-config.yaml`;
+  the hook runs `mcpcheck verify` against `.mcp.json` and `mcp.lock.json` in the repo root.
+
+### Changed
+
+- Legacy SSE servers are detected from a `/sse` URL even when the config has no `type` field.
+
 ## [0.3.0] - 2026-12-05
 
 ### Added

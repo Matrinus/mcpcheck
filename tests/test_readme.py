@@ -87,3 +87,11 @@ def test_every_readme_command_is_in_demo_sh() -> None:
 def test_demo_sh_covers_all_five_subcommands() -> None:
     for subcommand in ("config", "probe", "lock", "verify", "doctor"):
         assert f"mcpcheck {subcommand} " in DEMO_SH
+
+
+def test_pre_commit_rev_matches_the_package_version() -> None:
+    """`rev:` must name a tag that actually contains the hook file."""
+    readme = (ROOT / "README.md").read_text()
+    rev = re.search(r"rev: v(\d+\.\d+\.\d+)", readme)
+    assert rev is not None
+    assert rev.group(1) == mcpcheck.__version__
