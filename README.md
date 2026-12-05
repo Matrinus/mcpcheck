@@ -51,8 +51,12 @@ config and probe see both servers, the lock matches, a changed schema turns
 ## Install
 
 ```bash
+# from source, works today
+pipx install git+https://github.com/Matrinus/mcpcheck
+pip install git+https://github.com/Matrinus/mcpcheck
+
+# from PyPI, once 0.1.0 is published
 pipx install mcpcheck
-pip install mcpcheck
 ```
 
 `pipx` keeps the CLI in its own environment (recommended); `pip` installs it into
@@ -72,14 +76,15 @@ mcpcheck doctor --config mcp.json --security     # aggregate findings and securi
 
 | command  | returns                                                                 | exit code |
 | -------- | ----------------------------------------------------------------------- | --------- |
-| `config` | discovered/validated configs, resolved env, config errors                | 0, 1      |
+| `config` | discovered/validated configs, resolved env, config errors                | 0, 1, 2   |
 | `probe`  | per-server status, startup ms, tools, schema hashes, resources           | 0, 1, 2   |
 | `lock`   | writes `mcp.lock.json` for servers that answered                         | 0, 2, 3   |
 | `verify` | added / removed / changed tools versus the lockfile                      | 0, 1, 2, 3 |
 | `doctor` | findings `DOC001`–`DOC009` with severity and an actionable hint          | 0, 1, 2   |
 
-`--json` is available on every command and is byte-stable across runs (no
-timestamps, sorted keys).
+`--json` is available on every command and is byte-stable across runs: no
+timestamps, sorted keys. The only exception is `startup_ms` in `probe`, which
+measures real process startup.
 
 ## How it works
 

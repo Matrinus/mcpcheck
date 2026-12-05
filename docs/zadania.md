@@ -358,8 +358,57 @@ Keep a Changelog + SemVer; sekcja `[0.1.0]` z listą funkcji i znanymi ogranicze
 każda komenda z README występuje w `demo.sh` (test); `pipx install .` + `mcpcheck --help` pokazuje
 5 podkomend; README nie obiecuje HTTP/SSE/OAuth; CHANGELOG zgodny z faktycznym stanem.
 
-## Z8 — Action + release
+## Z8 — `action.yml`, workflow release, wersja 0.1.0
 
-**Zakres:** action.yml (composite: pip install, `mcpcheck verify`), workflow release na tag v*, CHANGELOG, tag v0.1.0.
+### `action.yml` (composite)
 
-**Akceptacja:** Action przechodzi na repo-testowym z lockiem i failuje po zmianie schematu; wheel+sdist budują się lokalnie.
+```yaml
+name: mcpcheck
+description: Verify that MCP tool schemas match mcp.lock.json
+inputs:
+  config:   {default: ".mcp.json"}
+  lock:     {default: "mcp.lock.json"}
+  fail-on:  {default: "any"}       # any|added|removed|changed
+  timeout:  {default: "5"}
+runs:
+  using: composite
+  steps:
+    - run: pip install "${{ github.action_path }}"
+    - run: mcpcheck verify --config "${{ inputs.config }}" --lock "${{ inputs.lock }}" --fail-on "${{ inputs.fail-on }}" --timeout "${{ inputs.timeout }}"
+```
+Wszystko przez `shell: bash`. Action ma działać też, gdy repo konsumenta nie ma Pythona w PATH —
+dodaj krok `actions/setup-python@v5` z `python-version: "3.12"` wewnątrz action (composite może).
+
+### Test action w repo: `.github/workflows/action-test.yml`
+
+Dwa joby na `ubuntu-latest`:
+1. `passes`: checkout → krok `uses: ./` z `config: tests/fixtures/action/cfg.json`, `lock: tests/fixtures/action/lock.json` → oczekiwany sukces.
+2. `fails-on-change`: ten sam krok z `continue-on-error: true` i lockiem, w którym schemat jest inny →
+   `if: steps.verify.outcome != 'failure'` → `exit 1` (test musi udowodnić, że action faktycznie failuje).
+
+Fixtures `tests/fixtures/action/`: `cfg.json` wskazujący na `tests/fixtures/servers/ok.py` przez
+`sys.executable` **nie zadziała w YAML** — użyj `python` z PATH i względnej ścieżki do fixture'a.
+
+### Release: `.github/workflows/release.yml`
+
+- Trigger: tag `v*`.
+- Kroki: checkout, setup-python 3.12, `pip install build twine`, `python -m build`,
+  `twine check dist/*`, GitHub Release z `dist/*`, publish na PyPI przez **trusted publishing**
+  (`permissions: id-token: write`, `environment: pypi`, akcja `pypa/gh-action-pypi-publish`).
+- Żadnych tokenów w repo.
+
+### Wersja i changelog
+
+- `pyproject.toml` `version` == `mcpcheck.__version__` == tag (bez `v`); dodaj test, który to sprawdza
+  (czyta oba pliki, porównuje).
+- `CHANGELOG.md`: `[Unreleased]` pusty, `[0.1.0] - <data>` z listą funkcji.
+- README: badge Actions + link do `action.yml`, sekcja `Use as a GitHub Action` z 6-liniowym przykładem.
+
+**Akceptacja:** `python -m build` + `twine check dist/*` lokalnie przechodzą; `action.yml` ma
+wszystkie inputy udokumentowane; workflow `action-test` faktycznie failuje w jobie 2, gdy lock jest
+nieaktualny (sprawdź `continue-on-error` + `outcome`); wersja spójna w 3 miejscach; zero sekretów.
+
+**Uwaga (nie do zrobienia przez agenta):** publikacja na PyPI wymaga jednorazowej konfiguracji
+trusted publishera w ustawieniach projektu `mcpcheck` na pypi.org (repo `Matrinus/mcpcheck`,
+workflow `release.yml`, environment `pypi`). Do tego czasu tag nie może odpalać publish — workflow
+ma kończyć się na GitHub Release, a krok PyPI ma być zakomentowany z `TODO(pypi)`.
