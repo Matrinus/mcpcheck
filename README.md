@@ -150,6 +150,10 @@ Arguments are limited to `config` paths (`.json`/`.toml`), `lock`, `fail_on`,
 from the client is executed, and each response is capped at 8192 bytes. See
 [`docs/mcp-server.md`](docs/mcp-server.md) for the protocol, tools and limits.
 
+Listed in the official MCP Registry as
+[`io.github.Matrinus/mcpcheck`](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.Matrinus/mcpcheck),
+so registry-aware clients and catalogs can find and install it.
+
 ## Roadmap
 
 - **v0.2** — own MCP server (`serve`) with `verify` and `doctor` as tools;
