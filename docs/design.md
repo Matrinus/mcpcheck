@@ -52,6 +52,6 @@ to run on every push, and it is the reason `mcpcheck` cannot tell whether a tool
 
 ## Known limits
 
-- stdio transport only in v0.1; HTTP/SSE servers report `unsupported`.
+- stdio transport only in v0.1; streamable HTTP added in 0.3, legacy SSE still `unsupported`.
 - Auth flows (OAuth) are out of scope; a server that needs a browser cannot be probed.
 - Startup time is measured once; variance is reported but not smoothed.

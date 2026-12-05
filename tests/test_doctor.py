@@ -165,13 +165,15 @@ def test_security_findings_carry_heuristic_hint() -> None:
         assert "heuristic, review manually" in finding["hint"]
 
 
-def test_doc008_reports_http_transport() -> None:
+def test_doc008_flags_legacy_sse_and_not_http() -> None:
     [finding] = build_findings(
-        [server("remote", "http")], [result("remote", status="unsupported")]
+        [server("remote", "sse")], [result("remote", status="unsupported")]
     )
     assert finding["id"] == "DOC008"
     assert finding["severity"] == "info"
-    assert "v0.2" in finding["message"]
+    assert "legacy SSE" in finding["message"]
+
+    assert build_findings([server("remote", "http")], [result("remote")]) == []
 
 
 def test_doc009_reports_more_than_thirty_tools() -> None:

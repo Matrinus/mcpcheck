@@ -101,8 +101,10 @@ secrets stay out of logs and CI output.
 
 ## What it does not do
 
-- HTTP/SSE transports — remote servers are reported as `unsupported` (v0.2).
-- OAuth or any interactive auth; a server that needs a browser cannot be probed.
+- Legacy SSE transport (the pre-2025 `/sse` + `event: endpoint` handshake) — those servers are
+  reported as `unsupported`; streamable HTTP is supported.
+- OAuth or any interactive auth; a remote server that needs a browser login cannot be probed
+  (static `headers` work).
 - Tools are never called, so it cannot tell you whether a tool *works*.
 - The `--security` checks are heuristics on names and descriptions, not an audit.
 - Linux and macOS only in v0.1.
@@ -156,10 +158,9 @@ so registry-aware clients and catalogs can find and install it.
 
 ## Roadmap
 
-- **v0.2** — own MCP server (`serve`) with `verify` and `doctor` as tools;
-  HTTP/SSE transports, `--watch`, pre-commit hook.
-- **v0.3** — per-project policy (`policy.yaml`), SARIF export for code scanning.
-- **v0.4** — compare two machines: what one has that the other does not.
+- **v0.3** — streamable HTTP transport (done), legacy SSE, `--watch`, pre-commit hook.
+- **v0.4** — per-project policy (`policy.yaml`), SARIF export for code scanning.
+- **v0.5** — compare two machines: what one has that the other does not.
 
 See [`docs/design.md`](docs/design.md) for the decisions behind v0.1.
 
