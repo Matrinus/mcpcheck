@@ -67,3 +67,25 @@ def test_config_usage_error_exits_2(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as excinfo:
         main(["config", "--nope"])
     assert excinfo.value.code == 2
+
+
+def test_duplicate_config_paths_are_read_once(capsys: pytest.CaptureFixture[str]) -> None:
+    path = str(FIXTURES / "vscode.json")
+    code, document = _run(capsys, ["config", "--config", path, "--config", path, "--json"])
+    assert code == 0
+    assert len(document["configs"]) == 1
+
+
+def test_config_path_expands_tilde(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "mcp.json").write_text('{"mcpServers": {}}', encoding="utf-8")
+    code, document = _run(capsys, ["config", "--config", "~/mcp.json", "--json"])
+    assert code == 0
+    assert document["configs"][0]["path"].startswith(str(tmp_path))
+
+
+def test_bare_invocation_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main([]) == 2
+    assert "usage:" in capsys.readouterr().out

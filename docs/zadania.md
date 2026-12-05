@@ -64,7 +64,7 @@ Dla każdego serwera: `command` musi być niepustym stringiem (transport `stdio`
 "servers":[{"name":"fs","transport":"stdio","command":"npx","args":["-y","x"],
 "env_keys":["TOKEN"],"error":null}]}],"errors":[{"path":"...","key":"...","message":"..."}]}
 ```
-Klucze sortowane, dwa uruchomienia = identyczny JSON. Exit `0` bez błędów, `1` gdy `errors` niepuste, `2` błąd użycia.
+Klucze sortowane alfabetycznie (`json.dumps(..., sort_keys=True, indent=2)`) — `schema` wychodzi na końcu, to jest poprawne. Dwa uruchomienia = identyczny bajtowo JSON. Exit `0` bez błędów, `1` gdy `errors` niepuste, `2` błąd użycia (w tym brak podkomendy).
 
 ## Z2.1 — poprawka obecnego `config.py` (zrób to jako pierwsze zadanie)
 
@@ -80,11 +80,51 @@ Obecny kod nie spełnia Z2. Konkretne defekty (sprawdzone, nie domysły):
 **Akceptacja:** wszystkie wiersze tabel przechodzą jako testy; `mcpcheck config --config tests/fixtures/vscode.json --json` daje schemat z Z2; `mcpcheck config` na maszynie bez konfiguracji → exit 0, pusta lista, bez wyjątku.
 
 
-## Z3 — protocol.py — JSON-RPC po stdio
+## Z3 — `protocol.py` — JSON-RPC po stdio (kontrakt)
 
-**Zakres:** Framing newline-delimited, initialize (protocolVersion 2025-06-18), notifications/initialized, id, timeout, zabijanie grupy procesów, pomijanie nie-JSON linii na stdout, limit bufora 8 MB.
+### Publiczne API (dokładnie to, nic więcej)
 
-**Akceptacja:** 5 fixture-serwerów (ok, slow, crash, v2, badjson) → statusy poprawne; po timeoucie zero procesów potomnych (test sprawdza PID-y); brak zombie.
+```python
+class TransportError(Exception):
+    kind: str        # "spawn" | "timeout" | "protocol" | "exit"
+    detail: str
+
+class Session:
+    def __init__(self, command: list[str], env: dict[str, str], cwd: Path | None = None) -> None
+    def start(self, timeout: float = 5.0) -> dict      # robi initialize + initialized, zwraca serverInfo
+    def request(self, method: str, params: dict | None = None, timeout: float = 5.0) -> dict
+    def close(self) -> None                            # idempotentne, zawsze zabija grupę procesów
+    def __enter__/__exit__                             # close w finally
+```
+
+### Framing i handshake
+
+- JSON-RPC 2.0, jedna wiadomość na linię (`\n`), UTF-8, bez `Content-Length`.
+- `initialize`: `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"mcpcheck","version":"<__version__>"}}}`.
+- Po odpowiedzi wyślij notyfikację `{"jsonrpc":"2.0","method":"notifications/initialized"}` (bez `id`).
+- Odpowiedź: `id` musi się zgadzać; `result` albo `error` → `TransportError("protocol", ...)` z treścią `error.message`.
+- Linie, które nie są JSON-em (logi serwera na stdout), pomijaj i licz (`skipped_lines`); limit bufora 8 MB → `TransportError("protocol", "buffer limit")`.
+- `stderr` serwera: trzymaj ostatnie 4 KB w `Session.stderr_tail` — trafia do komunikatu błędu.
+
+### Procesy i timeouty
+
+- Start: `subprocess.Popen(..., stdin/stdout/stderr=PIPE, start_new_session=True, text=True, bufsize=1)`.
+- Timeout: czytaj z deadline'em na `select`/`selectors` (nie gołym `readline()` — inaczej wisi w nieskończoność). Po timeoucie: `os.killpg(pgid, SIGKILL)`, `wait()`, `TransportError("timeout", ...)`.
+- `close()`: zamknij stdin, czekaj 0,2 s, potem `killpg`; zawsze `wait()` — zero zombie.
+- Proces, który padnie przed odpowiedzią → `kind="exit"` z kodem w `detail`.
+
+### Fixture-serwery (`tests/fixtures/servers/*.py`, uruchamiane `[sys.executable, path]`)
+
+| fixture | zachowanie | oczekiwany wynik |
+|---|---|---|
+| `ok.py` | poprawny handshake, jedno narzędzie | `status ok`, `startup_ms >= 0` |
+| `slow.py` | śpi 3 s przed odpowiedzią na initialize | `TransportError(kind="timeout")` przy `timeout=1.0` |
+| `crash.py` | `sys.exit(7)` od razu | `kind="exit"`, `detail` zawiera `7` |
+| `noisy.py` | wypisuje 3 linie logów, potem poprawny handshake | `ok`, `skipped_lines == 3` |
+| `badjson.py` | odpowiada `{"jsonrpc":"2.0","id":1,"result":` (ucięty) | `kind="timeout"` lub `"protocol"`, bez wyjątku poza `TransportError` |
+
+**Akceptacja:** 5 fixture'ów daje statusy z tabeli; po każdym teście `ps` nie pokazuje procesów potomnych (sprawdzaj PID-y z `Popen`); dwa uruchomienia dają identyczny wynik; żaden test nie trwa dłużej niż 3 s; `protocol.py` nie importuje `probe.py`.
+
 
 ## Z4 — probe.py
 

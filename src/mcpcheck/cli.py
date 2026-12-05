@@ -58,9 +58,15 @@ def _print_human(document: dict[str, Any]) -> None:
 
 def _cmd_config(configs: list[Path] | None, as_json: bool) -> int:
     paths = configs if configs is not None else discover_configs()
+    seen: set[Path] = set()
     documents: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
     for path in paths:
+        path = path.expanduser()
+        identity = path.resolve()
+        if identity in seen:
+            continue
+        seen.add(identity)
         try:
             documents.append(load_config(path))
         except ConfigError as exc:
@@ -78,7 +84,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "config":
         return _cmd_config(args.configs, args.as_json)
-    return 0
+    parser.print_help()
+    return 2
 
 
 if __name__ == "__main__":
