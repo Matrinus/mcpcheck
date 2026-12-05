@@ -164,6 +164,8 @@ def test_loop_hits_pagination_limit_quickly() -> None:
     assert result["status"] == "error"
     assert result["error"] == "pagination limit"
     assert elapsed < 2.0
+    # 50 identycznych stron nie może produkować 50 wpisów w raporcie
+    assert result["duplicate_tools"] == ["echo"]
 
 
 def test_duplicate_tool_keeps_first_and_is_reported() -> None:

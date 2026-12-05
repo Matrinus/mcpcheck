@@ -58,7 +58,7 @@ def _collect_tools(
     """Merge paginated tools/list pages; return tools, duplicate names, limit error."""
     tools: list[dict[str, Any]] = []
     seen: set[str] = set()
-    duplicates: list[str] = []
+    duplicates: set[str] = set()
     cursor: str | None = None
     pages = 0
     while True:
@@ -70,16 +70,16 @@ def _collect_tools(
                 continue
             entry = _tool_entry(tool)
             if entry["name"] in seen:
-                duplicates.append(entry["name"])
+                duplicates.add(entry["name"])
                 continue
             seen.add(entry["name"])
             tools.append(entry)
         pages += 1
         cursor = result.get("nextCursor")
         if not cursor:
-            return tools, duplicates, None
+            return tools, sorted(duplicates), None
         if pages >= PAGINATION_LIMIT:
-            return tools, duplicates, "pagination limit"
+            return tools, sorted(duplicates), "pagination limit"
 
 
 def _resource_count(session: Session, timeout: float) -> int:

@@ -190,16 +190,63 @@ z nieznaną nazwą. `unsupported` nie failuje (tylko informacja). Bez `--json` �
 | `dup.py` | to samo narzędzie dwa razy | `ok`, `duplicate_tools == ["echo"]`, 1 narzędzie |
 | `slow.py` (istnieje) | timeout | `timeout`, brak procesów potomnych |
 
-**Akceptacja:** `probe` 5 fixture'ów < 5 s przy `--concurrency 4`; dwa uruchomienia = identyczny
-JSON; `--only ok` zwraca jeden serwer; `--only nope` → exit 2; `probe` nigdy nie woła `tools/call`
-(sprawdź kod: brak stringu `tools/call`); brak `env` w JSON; po timeoutach zero procesów.
+**Akceptacja:** `probe` 5 fixture'ów < 5 s przy `--concurrency 4`; dwa uruchomienia dają identyczny
+JSON **poza `startup_ms`** (czasu nie da się udeterministycznić — porównuj po wyzerowaniu tego pola);
+`duplicate_tools` to posortowana lista **unikalnych** nazw; `--only ok` zwraca jeden serwer;
+`--only nope` → exit 2; `probe` nigdy nie woła `tools/call`; brak `env` w JSON; po timeoutach zero procesów.
 
 
-## Z5 — lockfile.py + verify
 
-**Zakres:** mcp.lock.json (hash sha256 kanonicznego JSON schema), `lock`, `verify --fail-on any|added|removed|changed`, czytelny diff, exit 1.
+## Z5 — `lockfile.py` + `lock` / `verify`
 
-**Akceptacja:** Golden: verify na fixture v2 wypisuje dokładnie dodane/zmienione narzędzia; brak zmian → exit 0; --fail-on added ignoruje usunięcia.
+### Format `mcp.lock.json` (bez czasu — plik ma się diffować w gicie tylko przy realnej zmianie)
+
+```json
+{"lockfile_version":1,"generated_by":"mcpcheck 0.1.0",
+ "servers":{"fs":{"transport":"stdio",
+   "tools":{"read_file":{"schema_sha256":"...","description_sha256":"..."}}}}}
+```
+
+- W locku lądują tylko serwery ze `status="ok"`. Jeśli którykolwiek jest `error`/`timeout` →
+  **nie zapisuj pliku**, exit 3, komunikat które serwery padły (`--allow-partial` nadpisuje).
+- `transport="unsupported"` (http) → pomijany, ale wypisany jako `skipped`.
+- `description_sha256` = sha256 z `description` (null → sha256 pustego stringa); zmiana samego
+  opisu to też zmiana (to jest wektor prompt injection).
+
+### `verify`
+
+```
+mcpcheck verify --config PATH ... --lock mcp.lock.json [--fail-on any|added|removed|changed] [--json]
+```
+
+- Zmiany liczone po serwerach i narzędziach: `kind` ∈ `added|removed|changed`, plus
+  `server_added|server_removed` na poziomie serwera.
+- Wyjście tekstowe: `+ fs.create_file`, `- fs.old_tool`, `~ fs.read_file` (posortowane), a na końcu
+  `N added, M removed, K changed`; brak zmian → `no changes`.
+- `--json`: `{"schema":1,"changes":[...],"summary":{"added":0,"removed":0,"changed":0},"errors":[]}`.
+- `--fail-on`: `any` (domyślnie) failuje na czymkolwiek; `added` tylko na dodanych; `removed`,
+  `changed` analogicznie. Zmiany spoza polityki są **wypisane**, ale exit 0.
+- Kody: `0` brak zmian lub zmiany poza polityką, `1` zmiany objęte polityką, `2` brak/niepoprawny
+  lock albo błąd użycia, `3` serwer nie odpowiedział podczas verify (nie porównujemy połowy).
+- Brak pliku lock → `2` z komunikatem `run "mcpcheck lock" first`.
+- Serwer w locku, którego nie ma w configu → `server_removed`; nowy w configu → `server_added`.
+
+### Fixtures i testy
+
+| test | oczekiwanie |
+|---|---|
+| `lock` na `ok.py` → `verify` bez zmian | exit 0, `no changes` |
+| podmiana `inputSchema` w fixture (v2) | `~ fs.tool`, exit 1 |
+| zmiana tylko `description` | `~ fs.tool` (description_sha256), exit 1 |
+| `--fail-on added` przy tylko usuniętym narzędziu | exit 0, zmiana wypisana |
+| brak `mcp.lock.json` | exit 2, komunikat o `lock` |
+| serwer `slow.py` w configu przy `verify` | exit 3, zero zmian w summary |
+| `lock` przy `--concurrency 4` | plik identyczny bajtowo przy dwóch uruchomieniach |
+
+**Akceptacja:** golden lock w `tests/golden/mcp.lock.json`; `lock` deterministyczny (dwa uruchomienia =
+ten sam bajt); `verify` wykrywa dodane/usunięte/zmienione narzędzie i zmianę opisu; polityki
+`--fail-on` działają zgodnie z tabelą; żaden serwer nie jest porównywany po nieudanym probie.
+
 
 ## Z6 — doctor.py
 
