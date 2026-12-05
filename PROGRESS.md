@@ -3,8 +3,7 @@
 Task | files | measurement | numbers | commit
 ---- | ----- | ----------- | ------- | ------
 Z1 (done) | pyproject.toml, Makefile, src/mcpcheck/{__init__,cli}.py, tests/, .github/workflows/ci.yml | `make check`, `pip install -e ".[dev]"`, `mcpcheck --version` | ruff clean, pyright 0 errors, 16 tests, 79% coverage | d00871d
-Z2 (partial) | src/mcpcheck/config.py, tests/test_config*.py | `make check` + ręczne odtworzenie tabeli `${VAR}` i discovery | open: `${MISSING:-}` rzuca KeyError, `${home}` nie rzuca, złe ścieżki discovery, `validate_config` no-op, brak `mcpcheck config` | d00871d
-Z2.1 (todo) | config.py, cli.py, tests | — | — | —
+Z2.1 (done) | src/mcpcheck/{config,cli}.py, tests/{test_expand_env,test_discover,test_validate,test_cli_config}.py, tests/fixtures/ | `make check`, `mcpcheck config --config tests/fixtures/vscode.json --json`, `mcpcheck config --json` (empty HOME/cwd) | ruff clean, pyright 0 errors, 38 tests, exit 0/1/2 as specced | f478e66
 
 Uwaga: historia do commita `d00871d` została skonsolidowana (20 commitów z sesji agenta
 → jeden), bo zawierała commit opisujący nieistniejący `SpectrumConfig` i plik
