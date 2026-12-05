@@ -29,6 +29,16 @@ from mcpcheck.lockfile import (
 from mcpcheck.probe import probe_all
 
 
+def _add_timeout(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=5.0,
+        metavar="SECONDS",
+        help="per-request timeout (default 5.0)",
+    )
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mcpcheck",
@@ -75,13 +85,7 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="probe only this server name (repeatable)",
     )
-    probe.add_argument(
-        "--timeout",
-        type=float,
-        default=5.0,
-        metavar="SECONDS",
-        help="per-request timeout (default 5.0)",
-    )
+    _add_timeout(probe)
     probe.add_argument(
         "--concurrency",
         type=int,
@@ -121,6 +125,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="write the lock even when some servers failed",
     )
+    _add_timeout(lock)
     verify = commands.add_parser("verify", help="compare live tools with the lockfile")
     verify.add_argument(
         "--config",
@@ -146,6 +151,7 @@ def _build_parser() -> argparse.ArgumentParser:
     verify.add_argument(
         "--json", action="store_true", dest="as_json", help="machine-readable output"
     )
+    _add_timeout(verify)
     return parser
 
 
@@ -246,7 +252,7 @@ def _cmd_lock(args: argparse.Namespace) -> int:
         print(f"{err['path']}: {err['message']}", file=sys.stderr)
     if errors:
         return 2
-    results = probe_all(servers, concurrency=args.concurrency)
+    results = probe_all(servers, timeout=args.timeout, concurrency=args.concurrency)
     for name in skipped_servers(results):
         print(f"skipped {name}", file=sys.stderr)
     failed = failed_servers(results)
@@ -272,7 +278,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         print(f"{err['path']}: {err['message']}", file=sys.stderr)
     if errors:
         return 2
-    results = probe_all(servers)
+    results = probe_all(servers, timeout=args.timeout)
     for name in skipped_servers(results):
         print(f"skipped {name}", file=sys.stderr)
     failed = failed_servers(results)

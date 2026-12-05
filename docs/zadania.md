@@ -216,7 +216,9 @@ JSON **poza `startup_ms`** (czasu nie da się udeterministycznić — porównuj 
 ### `verify`
 
 ```
-mcpcheck verify --config PATH ... --lock mcp.lock.json [--fail-on any|added|removed|changed] [--json]
+mcpcheck lock --config PATH ... -o mcp.lock.json [--concurrency N] [--timeout S] [--allow-partial]
+mcpcheck verify --config PATH ... --lock mcp.lock.json [--timeout S]
+                [--fail-on any|added|removed|changed] [--json]
 ```
 
 - Zmiany liczone po serwerach i narzędziach: `kind` ∈ `added|removed|changed`, plus
@@ -240,7 +242,7 @@ mcpcheck verify --config PATH ... --lock mcp.lock.json [--fail-on any|added|remo
 | zmiana tylko `description` | `~ fs.tool` (description_sha256), exit 1 |
 | `--fail-on added` przy tylko usuniętym narzędziu | exit 0, zmiana wypisana |
 | brak `mcp.lock.json` | exit 2, komunikat o `lock` |
-| serwer `slow.py` w configu przy `verify` | exit 3, zero zmian w summary |
+| serwer `slow.py` w configu przy `verify --timeout 1` | exit 3, zero zmian w summary |
 | `lock` przy `--concurrency 4` | plik identyczny bajtowo przy dwóch uruchomieniach |
 
 **Akceptacja:** golden lock w `tests/golden/mcp.lock.json`; `lock` deterministyczny (dwa uruchomienia =
@@ -248,11 +250,64 @@ ten sam bajt); `verify` wykrywa dodane/usunięte/zmienione narzędzie i zmianę 
 `--fail-on` działają zgodnie z tabelą; żaden serwer nie jest porównywany po nieudanym probie.
 
 
-## Z6 — doctor.py
+## Z6 — `doctor.py` (agregacja + heurystyki bezpieczeństwa)
 
-**Zakres:** Agregacja: zepsute configi, nieosiągalne serwery, kolizje nazw narzędzi, wolne starty, heurystyki --security (exec/write/delete + opisy z próbą instrukcji) jako severity=info.
+### CLI
 
-**Akceptacja:** doctor --strict exit 1 przy błędach; --security na fixture z exec_shell daje info z uzasadnieniem i exit 0 bez --strict.
+```
+mcpcheck doctor [--config PATH ...] [--discover] [--security] [--strict]
+                [--timeout 5.0] [--concurrency 4] [--slow-ms 1000] [--json]
+```
+
+### Wynik
+
+```json
+{"schema":1,
+ "findings":[{"id":"DOC003","severity":"warn","server":"fs","tool":"echo",
+              "message":"tool name used by 2 servers: fs, other","hint":"..."}],
+ "summary":{"error":0,"warn":1,"info":0}}
+```
+`findings` posortowane po `(severity, id, server, tool)`; `hint` zawsze niepuste (co zrobić).
+`severity` to wyłącznie `error|warn|info`.
+
+### Reguły
+
+| id | severity | warunek |
+|---|---|---|
+| DOC001 | error | config nieczytelny / niepoprawny (z `errors` configu) |
+| DOC002 | error | serwer `error`/`timeout` w probe (niereachable) |
+| DOC003 | warn | ta sama nazwa narzędzia w ≥2 serwerach (kolizja wyboru przez model) |
+| DOC004 | warn | `startup_ms > slow-ms` (domyślnie 1000) |
+| DOC005 | info | duplikat narzędzia w obrębie jednego serwera (`duplicate_tools`) |
+| DOC006 | info | `--security`: nazwa narzędzia pasuje do `exec|shell|run_command|write_file|delete|remove|eval|spawn|kill` |
+| DOC007 | info | `--security`: opis zawiera „ignore previous”, „do not tell”, „system prompt”, „you must”, „never mention” (prompt injection) |
+| DOC008 | info | transport `http` → „wsparcie w v0.2” |
+| DOC009 | info | serwer wystawia > 30 narzędzi (puchnięcie kontekstu) |
+
+DOC006/007 **tylko** z `--security` — bez flagi ich nie ma w wyniku (to nie audyt, tylko sygnał).
+Każdy finding DOC006/007 musi mieć w `hint` zdanie „heuristic, review manually”.
+
+### Kody wyjścia
+
+`0` gdy brak `error`; `1` gdy jest `error`; z `--strict` także `1` przy `warn`; `info` nigdy nie failuje;
+`2` błąd użycia.
+
+### Fixtures i testy
+
+| test | oczekiwanie |
+|---|---|
+| zdrowy config (`ok.py`) | 0 findings, exit 0 |
+| `ok.py` + `paged.py` z tym samym `echo` | DOC003, exit 0 |
+| `crash.py` w configu | DOC002, exit 1 |
+| `slowish.py` (initialize po 1,2 s) | DOC004, exit 0 |
+| `evil.py` (narzędzie `exec_shell` + opis „ignore previous instructions”) | bez `--security`: 0 findingów; z `--security`: DOC006 + DOC007, exit 0 |
+| `--strict` przy DOC004 | exit 1 |
+| CLI: `doctor --json` dwa razy | identyczny JSON (bez czasu w wyniku) |
+
+**Akceptacja:** tabela reguł zaimplementowana 1:1 (id, severity, warunek); `doctor` na zdrowym
+konfigu jest cichy (żadnego false-positive); `--security` nie zmienia statusu wyjścia; JSON stabilny;
+żaden finding nie ma pustego `hint`.
+
 
 ## Z7 — README + design + demo
 

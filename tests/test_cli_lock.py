@@ -208,3 +208,38 @@ def test_verify_reports_server_added_and_removed(
         {"kind": "server_removed", "server": "dup", "tool": None}
     ]
     assert document["summary"] == {"added": 0, "removed": 1, "changed": 0}
+
+
+def test_lock_and_verify_accept_timeout_flag(tmp_path: Path) -> None:
+    """--timeout must be accepted by lock and verify, not only by probe."""
+    config = _write_config(tmp_path, {"fs": _server("ok")})
+    lock = _lock(tmp_path, config, "--timeout", "2.0")
+    assert (
+        main(["verify", "--config", str(config), "--lock", str(lock), "--timeout", "2.0"])
+        == 0
+    )
+
+
+def test_verify_times_out_with_short_timeout(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A server that answers after 3 s must fail with exit 3 when --timeout is 1 s."""
+    config = _write_config(tmp_path, {"slow": _server("slow")})
+    lock = tmp_path / "mcp.lock.json"
+    lock.write_text(json.dumps({"lockfile_version": 1, "servers": {}}), encoding="utf-8")
+    code = main(
+        [
+            "verify",
+            "--config",
+            str(config),
+            "--lock",
+            str(lock),
+            "--timeout",
+            "1.0",
+            "--json",
+        ]
+    )
+    document = json.loads(capsys.readouterr().out)
+    assert code == 3
+    assert document["summary"] == {"added": 0, "removed": 0, "changed": 0}
+    assert document["errors"] == ["server did not respond: slow"]
