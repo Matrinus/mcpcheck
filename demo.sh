@@ -6,6 +6,7 @@
 #   pipx install git+https://github.com/Matrinus/mcpcheck
 #   pip install git+https://github.com/Matrinus/mcpcheck
 #   pipx install mcpcheck-cli
+#   pip install mcpcheck-cli
 #
 # Commands are displayed as `mcpcheck ...`. If the console script is not on
 # PATH, the checkout's module is run instead.

@@ -8,8 +8,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [0.1.0] - 2026-12-05
 
-Distribution name on PyPI is `mcpcheck-cli` (`mcpcheck` is rejected as too similar to
-the existing `mcp-check`); the installed command is `mcpcheck`.
+Published on PyPI as `mcpcheck-cli` (`mcpcheck` was rejected as too similar to the
+existing `mcp-check`); the installed command is `mcpcheck`.
 
 ### Added
 

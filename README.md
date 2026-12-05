@@ -4,6 +4,7 @@ Diagnose and lock your MCP setup: validate configs, probe servers over stdio, an
 diff tool schemas in CI so your agent does not silently gain or lose abilities.
 
 [![CI](https://github.com/Matrinus/mcpcheck/actions/workflows/ci.yml/badge.svg)](https://github.com/Matrinus/mcpcheck/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/mcpcheck-cli.svg)](https://pypi.org/project/mcpcheck-cli/)
 [![GitHub Action](https://img.shields.io/badge/GitHub%20Action-mcpcheck-blue?logo=githubactions&logoColor=white)](action.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
@@ -52,16 +53,12 @@ config and probe see both servers, the lock matches, a changed schema turns
 ## Install
 
 ```bash
-# from source, works today
-pipx install git+https://github.com/Matrinus/mcpcheck
-pip install git+https://github.com/Matrinus/mcpcheck
-
-# from PyPI, once 0.1.0 is published (the distribution is mcpcheck-cli, the command is mcpcheck)
-pipx install mcpcheck-cli
+pipx install mcpcheck-cli            # recommended: isolated environment
+pip install mcpcheck-cli             # or into the current environment
+pipx install git+https://github.com/Matrinus/mcpcheck   # latest from source
 ```
 
-`pipx` keeps the CLI in its own environment (recommended); `pip` installs it into
-the current one. Python 3.11 or newer.
+The distribution is `mcpcheck-cli`; the installed command is `mcpcheck`. Python 3.11+.
 
 ## Quickstart
 
