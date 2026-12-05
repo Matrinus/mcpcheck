@@ -126,11 +126,74 @@ class Session:
 **Akceptacja:** 5 fixture'ów daje statusy z tabeli; po każdym teście `ps` nie pokazuje procesów potomnych (sprawdzaj PID-y z `Popen`); dwa uruchomienia dają identyczny wynik; żaden test nie trwa dłużej niż 3 s; `protocol.py` nie importuje `probe.py`.
 
 
-## Z4 — probe.py
+## Z4 — probe.py (+ mała zmiana w config.py)
 
-**Zakres:** tools/list z paginacją (limit 50 stron), resources/list (błędy ignorowane), pomiar startup_ms, --concurrency, --only, --json stabilny (klucze sortowane).
+### Najpierw: env musi dotrzeć do procesu
 
-**Akceptacja:** probe 5 fixture'ów < 5 s; dwa uruchomienia dają identyczny JSON; --only fs zwraca tylko jeden serwer.
+`validate_config` liczy już rozwinięte `env`, ale wyrzuca je i zostawia tylko `env_keys`. Serwer
+z `${GITHUB_TOKEN}` nie wystartuje, jeśli nie przekażemy wartości. Zrób tak:
+
+- serwer w pamięci ma **`env: dict[str, str]`** (rozwinięte wartości),
+- wyjście `--json` **nie może** zawierać `env` — tylko `env_keys` (sekrety nie trafiają do logów/CI),
+- dodaj `public_server(server: dict) -> dict`, które usuwa `env`; CLI używa go przy serializacji,
+- test: JSON nie zawiera klucza `env`, a `Session` dostaje poprawne `env`.
+
+### Kontrakt `probe.py`
+
+```python
+def probe_server(server: dict, timeout: float = 5.0) -> dict
+def probe_all(servers: list[dict], timeout: float = 5.0, concurrency: int = 4) -> list[dict]
+```
+
+Wynik jednego serwera (klucze dokładnie te, sortowane w JSON):
+
+```json
+{"name":"fs","status":"ok|error|timeout|unsupported","startup_ms":412,
+ "protocol_version":"2025-06-18","server_info":{"name":"...","version":"..."},
+ "tools":[{"name":"read_file","description":"...","schema_sha256":"..."}],
+ "resource_count":0,"skipped_lines":0,"duplicate_tools":[],"error":null}
+```
+
+Mapowanie: `transport="http"` → `status="unsupported"` bez startowania procesu (exit 0);
+`TransportError.kind="timeout"` → `status="timeout"`; `spawn`/`exit`/`protocol` → `status="error"`;
+sukces handshake → `"ok"`. `error` to `str(exc)` albo `null`.
+
+### Szczegóły
+
+- `tools/list` z paginacją: `params={"cursor": c}` dopóki odpowiedź ma niepuste `nextCursor`;
+  **limit 50 stron**, po przekroczeniu → `status="error"`, `error="pagination limit"`.
+- `schema_sha256` = `sha256(json.dumps(inputSchema lub {}, sort_keys=True, separators=(",",":")))`.
+- `description` obcinaj do 200 znaków; brak opisu → `null`.
+- Duplikat nazwy narzędzia w obrębie serwera → zachowaj pierwsze, dopisz nazwę do `duplicate_tools`.
+- `resources/list` — best-effort: tylko `resource_count`, błędy ignorują (nie zmieniają statusu).
+- `probe_all`: `ThreadPoolExecutor(max_workers=concurrency)`, wynik **zawsze posortowany po `name`**,
+  niezależnie od kolejności zakończeń. Wyjątek w wątku → `status="error"` dla tego serwera.
+- `startup_ms` jako `int` (zaokrąglenie w dół).
+
+### CLI
+
+```
+mcpcheck probe [--config PATH ...] [--discover] [--only NAME ...]
+               [--timeout 5.0] [--concurrency 4] [--json]
+```
+Exit: `0` gdy brak `error`/`timeout`, `1` gdy którykolwiek jest, `2` błąd użycia lub `--only`
+z nieznaną nazwą. `unsupported` nie failuje (tylko informacja). Bez `--json` — tabela:
+`name  status  startup  tools`.
+
+### Fixture-serwery (dodaj obok istniejących)
+
+| fixture | zachowanie | oczekiwanie |
+|---|---|---|
+| `ok.py` | 2 narzędzia, `inputSchema` | `ok`, 2 narzędzia, hashe stabilne |
+| `paged.py` | `tools/list` w 2 stronach z `nextCursor` | 3 narzędzia scalone, `ok` |
+| `loop.py` | zawsze zwraca ten sam `nextCursor` | `error`, `pagination limit`, < 2 s |
+| `dup.py` | to samo narzędzie dwa razy | `ok`, `duplicate_tools == ["echo"]`, 1 narzędzie |
+| `slow.py` (istnieje) | timeout | `timeout`, brak procesów potomnych |
+
+**Akceptacja:** `probe` 5 fixture'ów < 5 s przy `--concurrency 4`; dwa uruchomienia = identyczny
+JSON; `--only ok` zwraca jeden serwer; `--only nope` → exit 2; `probe` nigdy nie woła `tools/call`
+(sprawdź kod: brak stringu `tools/call`); brak `env` w JSON; po timeoutach zero procesów.
+
 
 ## Z5 — lockfile.py + verify
 
