@@ -26,3 +26,6 @@ Z10B (done) | src/mcpcheck/{http_session,probe,doctor}.py, tests/test_http_trans
 Uwaga: historia do commita `d00871d` została skonsolidowana (20 commitów z sesji agenta
 → jeden), bo zawierała commit opisujący nieistniejący `SpectrumConfig` i plik
 `requirements.txt` z `sqlalchemy`. Drzewo plików bez zmian.
+
+| Z11.1 (Hermes) | README.md, CHANGELOG.md, .github/workflows/release.yml, tests/test_readme.py, pyproject.toml, server.json | prawdziwy `pre-commit` 4.7.0 (nie mock): `try-repo` → Passed na świeżym locku, Failed (exit 1, „~ fs.echo, 1 changed”) po podmianie `schema_sha256`; potem klon z GitHuba ze snippetu README (`repo: https://github.com/Matrinus/mcpcheck`, `rev: v0.3.1`) → Passed. **README kłamał**: `rev: v0.3.0` nie zawierał pliku hooka → wydane 0.3.1 i nowy test `rev == __version__` | 212 testy; PyPI 0.3.1 (`mcpcheck --version` w czystym venv), rejestr 0.2.0/0.3.0/0.3.1 |
+| Z12 (Hermes) | .github/workflows/release.yml | token rejestru wygasa w kilka minut (dwa razy `token is expired`) → job `registry` z `login github-oidc` i `permissions: id-token: write`, guard `server.json version == tag`; `mcp-publisher` 1.8.21 pobierany z release'u, żadnego sekretu w repo | 0.3.1 opublikowane ręcznie ostatni raz; od 0.4.0 tag = PyPI + release + rejestr bez udziału człowieka |
