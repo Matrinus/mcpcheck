@@ -2,4 +2,10 @@
 
 Task | files | measurement | numbers | commit
 ---- | ----- | ----------- | ------- | ------
-Z1 | pyproject.toml, Makefile, src/mcpcheck/__init__.py, src/mcpcheck/cli.py, src/mcpcheck/config.py, tests/test_config.py, tests/test_config_io.py, tests/fixtures/*.json, .github/workflows/ci.yml, PROGRESS.md | make check (ruff + pyright + pytest) + git push + pip install -e ".[dev]" + mcpcheck --version + pytest --cov | 0 errors, 17 tests passed (incl. __version__), 79% coverage, mcpcheck 0.1.0, 6-job CI | 2230d7d
+Z1 (done) | pyproject.toml, Makefile, src/mcpcheck/{__init__,cli}.py, tests/, .github/workflows/ci.yml | `make check`, `pip install -e ".[dev]"`, `mcpcheck --version` | ruff clean, pyright 0 errors, 16 tests, 79% coverage | d00871d
+Z2 (partial) | src/mcpcheck/config.py, tests/test_config*.py | `make check` + ręczne odtworzenie tabeli `${VAR}` i discovery | open: `${MISSING:-}` rzuca KeyError, `${home}` nie rzuca, złe ścieżki discovery, `validate_config` no-op, brak `mcpcheck config` | d00871d
+Z2.1 (todo) | config.py, cli.py, tests | — | — | —
+
+Uwaga: historia do commita `d00871d` została skonsolidowana (20 commitów z sesji agenta
+→ jeden), bo zawierała commit opisujący nieistniejący `SpectrumConfig` i plik
+`requirements.txt` z `sqlalchemy`. Drzewo plików bez zmian.

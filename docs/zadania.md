@@ -1,21 +1,84 @@
 # Zadania v0.1
 
-Kolejka dla agenta kodującego. Po **każdym** zadaniu: `git add -A && git commit -m "feat(<obszar>): ..." && git push`
-oraz wpis w `PROGRESS.md` (zadanie, pliki, komenda pomiaru, liczby, hash commita).
+## Zasady pracy (obowiązują w każdym zadaniu)
 
-Bramka po każdym zadaniu: `make check` (ruff + pyright + pytest).
+1. **Jedno zadanie na wiadomość.** Nie zaczynaj następnego, dopóki poprzednie nie ma commita i wpisu w `PROGRESS.md`.
+2. **Zależności wyłącznie w `pyproject.toml`.** Zakaz `requirements.txt`. Runtime deps = 0.
+3. **`make check` zielone przed commitem.** Commit bez zielonej bramki jest cofany, nie „poprawiany później”.
+4. **Testy pisz z tabel przypadków w tym pliku, nie z własnej implementacji.** Test, który przechodzi dla zaślepki zwracającej `[]`/`{}`/`return cfg`, jest błędny — najpierw implementacja, potem test z tabeli.
+5. **Nie zmieniaj semantyki funkcji, żeby test przeszedł.** Zmieniasz kod, nie oczekiwania.
+6. **Commit message mówi, co zrobiono** (`feat(config): discover Claude Desktop path on macOS`), nie `chore: sync`.
+7. **Nie pushuj kodu, którego nie uruchomiłeś** na tym drzewie po ostatniej zmianie.
 
-## Z1 — Szkielet projektu
+## Z1 — Szkielet projektu (zrobione)
 
 **Zakres:** pyproject.toml (setuptools, requires-python>=3.11, zero deps runtime), src/mcpcheck/__init__.py z __version__, cli.py z --version i --help, Makefile (check: ruff format --check, ruff check, pyright, pytest), .github/workflows/ci.yml (Ubuntu+macOS × 3.11/3.12/3.13), ruff/pyright config w pyproject. Dev extras: pytest, pytest-cov, ruff, pyright. Console script: mcpcheck.
 
 **Akceptacja:** `pip install -e .` działa w czystym venv; `mcpcheck --version` wypisuje wersję; `make check` zielone; CI zielone na 6 jobach.
 
-## Z2 — config.py — odkrywanie i walidacja
+## Z2 — kontrakt `config.py` (to jest specyfikacja, nie sugestia)
 
-**Zakres:** Discovery: Claude Desktop, Cursor, VS Code, Codex TOML, projektowe .mcp.json. Ekspansja ${VAR} i ${VAR:-default}. Błędy z nazwą pliku i klucza. `mcpcheck config --json`.
+### Ścieżki discovery (sprawdzaj istnienie pliku, zwracaj posortowaną listę bez duplikatów)
 
-**Akceptacja:** 5 fixture'ów (4 formaty + zepsuty) parsuje się zgodnie z oczekiwaniem; nieustawiona ${VAR} daje błąd z nazwą zmiennej; brak wyjątku na nieznanym kształcie JSON.
+| Źródło | macOS | Linux |
+|---|---|---|
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` | `~/.config/Claude/claude_desktop_config.json` |
+| Cursor | `~/.cursor/mcp.json` | `~/.cursor/mcp.json` |
+| VS Code | `~/Library/Application Support/Code/User/mcp.json` | `~/.config/Code/User/mcp.json` |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` | `~/.codeium/windsurf/mcp_config.json` |
+| Codex CLI | `~/.codex/config.toml` | `~/.codex/config.toml` |
+| projekt | `./.mcp.json`, `./.vscode/mcp.json` | jak macOS |
+
+`--config PATH` nadpisuje discovery (można podać wiele razy). Platforma z `sys.platform`, ale funkcja przyjmuje `home: Path | None` i `platform: str` jako argumenty (testy nie dotykają prawdziwego HOME).
+
+### Kształty plików (4 formaty, każdy w fixture)
+
+- Claude / Cursor / Windsurf: `{"mcpServers": {"nazwa": {"command": "...", "args": [...], "env": {...}}}}`
+- VS Code: `{"servers": {...}}` albo `{"mcp": {"servers": {...}}}`
+- Codex TOML: `[mcp_servers.nazwa]` z `command`, `args`, `env`
+- Nieznany kształt (brak klucza `mcpServers`/`servers`/`mcp`) → `ConfigError(path, key=None, "unknown config shape")`
+
+### Semantyka `${VAR}` (dokładnie tak, każdy wiersz = test)
+
+| wejście | środowisko | wynik |
+|---|---|---|
+| `${HOME}` | ustawione | wartość |
+| `${MISSING}` | brak | `ConfigError(key="MISSING", "unset variable: MISSING")` |
+| `${MISSING:-fallback}` | brak | `fallback` |
+| `${MISSING:-}` | brak | pusty string |
+| `${HOME:-x}` | ustawione | wartość (default ignorowany) |
+| `${home}` | brak | `ConfigError(key="home")` — brak rozróżniania po wielkości liter |
+| `$HOME` | — | bez zmian (tylko `${...}` jest rozwijane) |
+| `${A}${B}` | oba ustawione | konkatenacja |
+
+Implementacja: `m.group(2) is not None` decyduje o obecności `:-`. Zakaz heurystyk typu `name.lower() != name`.
+
+### Walidacja wpisu serwera (`validate_config`)
+
+Dla każdego serwera: `command` musi być niepustym stringiem (transport `stdio`); `args` — lista stringów (domyślnie `[]`); `env` — dict str→str (domyślnie `{}`); wpis z `url` zamiast `command` → `transport="http"`, `error="unsupported transport (v0.2)"`, nie wyjątek. Brak `command` i `url` → `ConfigError(path, key="nazwa", "server has neither command nor url")`. Nieznane klucze zachowaj w `extra`, nie ignoruj po cichu.
+
+### `mcpcheck config --json`
+
+```json
+{"schema":1,"configs":[{"path":"...","format":"claude|cursor|vscode|codex|unknown",
+"servers":[{"name":"fs","transport":"stdio","command":"npx","args":["-y","x"],
+"env_keys":["TOKEN"],"error":null}]}],"errors":[{"path":"...","key":"...","message":"..."}]}
+```
+Klucze sortowane, dwa uruchomienia = identyczny JSON. Exit `0` bez błędów, `1` gdy `errors` niepuste, `2` błąd użycia.
+
+## Z2.1 — poprawka obecnego `config.py` (zrób to jako pierwsze zadanie)
+
+Obecny kod nie spełnia Z2. Konkretne defekty (sprawdzone, nie domysły):
+
+1. `expand_env("${MISSING:-}")` rzuca `KeyError` — ma zwracać pusty string.
+2. `expand_env("${home}")` bez zmiennej zwraca `""` — ma rzucać błąd; rozpoznawanie po `name.lower() != name` jest błędne.
+3. `discover_configs` szuka `~/.claude_desktop.json` i `~/.vscode/settings.json` — takich plików nie ma; użyj tabeli wyżej.
+4. `validate_config` to `return cfg` — brak walidacji i brak `transport`.
+5. Brak subkomendy `mcpcheck config`, więc akceptacja Z2 nie jest spełniona.
+6. Testy `test_discover_configs` i `test_parse_config_unknown_shape` testują zaślepki — przepisz je z tabel powyżej.
+
+**Akceptacja:** wszystkie wiersze tabel przechodzą jako testy; `mcpcheck config --config tests/fixtures/vscode.json --json` daje schemat z Z2; `mcpcheck config` na maszynie bez konfiguracji → exit 0, pusta lista, bez wyjątku.
+
 
 ## Z3 — protocol.py — JSON-RPC po stdio
 
