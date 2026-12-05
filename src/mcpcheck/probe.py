@@ -1,0 +1,155 @@
+"""Probe MCP servers: handshake, tool list with schemas, resource count."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from typing import Any
+
+from mcpcheck.protocol import Session, TransportError
+
+PAGINATION_LIMIT = 50
+DESCRIPTION_LIMIT = 200
+
+
+def _schema_hash(schema: Any) -> str:
+    canonical = json.dumps(
+        schema if isinstance(schema, dict) else {},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _description(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    return value[:DESCRIPTION_LIMIT]
+
+
+def _tool_entry(tool: dict[str, Any]) -> dict[str, Any]:
+    name = tool.get("name")
+    return {
+        "name": name if isinstance(name, str) else "",
+        "description": _description(tool.get("description")),
+        "schema_sha256": _schema_hash(tool.get("inputSchema", {})),
+    }
+
+
+def _empty_result(name: str) -> dict[str, Any]:
+    return {
+        "name": name,
+        "status": "error",
+        "startup_ms": 0,
+        "protocol_version": None,
+        "server_info": {},
+        "tools": [],
+        "resource_count": 0,
+        "skipped_lines": 0,
+        "duplicate_tools": [],
+        "error": None,
+    }
+
+
+def _collect_tools(
+    session: Session, timeout: float
+) -> tuple[list[dict[str, Any]], list[str], str | None]:
+    """Merge paginated tools/list pages; return tools, duplicate names, limit error."""
+    tools: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    cursor: str | None = None
+    pages = 0
+    while True:
+        params = {"cursor": cursor} if cursor is not None else None
+        result = session.request("tools/list", params, timeout=timeout)
+        raw = result.get("tools")
+        for tool in raw if isinstance(raw, list) else []:
+            if not isinstance(tool, dict):
+                continue
+            entry = _tool_entry(tool)
+            if entry["name"] in seen:
+                duplicates.append(entry["name"])
+                continue
+            seen.add(entry["name"])
+            tools.append(entry)
+        pages += 1
+        cursor = result.get("nextCursor")
+        if not cursor:
+            return tools, duplicates, None
+        if pages >= PAGINATION_LIMIT:
+            return tools, duplicates, "pagination limit"
+
+
+def _resource_count(session: Session, timeout: float) -> int:
+    """Best-effort resources/list: any failure just means zero resources."""
+    try:
+        result = session.request("resources/list", timeout=timeout)
+    except TransportError:
+        return 0
+    resources = result.get("resources")
+    return len(resources) if isinstance(resources, list) else 0
+
+
+def probe_server(server: dict[str, Any], timeout: float = 5.0) -> dict[str, Any]:
+    name = server.get("name")
+    result = _empty_result(name if isinstance(name, str) else "")
+    if server.get("transport") != "stdio":
+        result["status"] = "unsupported"
+        result["error"] = server.get("error")
+        return result
+    command = server.get("command")
+    if not command:
+        result["error"] = "no command"
+        return result
+    args = server.get("args")
+    env = server.get("env")
+    session = Session(
+        [command, *(args if isinstance(args, list) else [])],
+        env if isinstance(env, dict) else {},
+    )
+    try:
+        session.start(timeout=timeout)
+        result["status"] = "ok"
+        result["startup_ms"] = int(session.startup_ms)
+        result["protocol_version"] = session.protocol_version
+        result["server_info"] = session.server_info
+        tools, duplicates, limit_error = _collect_tools(session, timeout)
+        result["tools"] = tools
+        result["duplicate_tools"] = duplicates
+        if limit_error is not None:
+            result["status"] = "error"
+            result["error"] = limit_error
+            return result
+        result["resource_count"] = _resource_count(session, timeout)
+    except TransportError as exc:
+        result["status"] = "timeout" if exc.kind == "timeout" else "error"
+        result["error"] = str(exc)
+        result["startup_ms"] = int(session.startup_ms)
+        result["protocol_version"] = session.protocol_version
+        result["server_info"] = session.server_info
+    finally:
+        session.close()
+        result["skipped_lines"] = session.skipped_lines
+    return result
+
+
+def probe_all(
+    servers: list[dict[str, Any]], timeout: float = 5.0, concurrency: int = 4
+) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=max(1, concurrency)) as executor:
+        futures = {
+            executor.submit(probe_server, server, timeout): server for server in servers
+        }
+        for future in as_completed(futures):
+            try:
+                results.append(future.result())
+            except Exception as exc:  # noqa: BLE001 - one bad server must not sink the run
+                server = futures[future]
+                name = server.get("name")
+                failed = _empty_result(name if isinstance(name, str) else "")
+                failed["error"] = str(exc)
+                results.append(failed)
+    return sorted(results, key=lambda item: item["name"])

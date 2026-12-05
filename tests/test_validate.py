@@ -4,12 +4,19 @@ from pathlib import Path
 
 import pytest
 
-from mcpcheck.config import ConfigError, load_config, parse_config, validate_config
+from mcpcheck.config import (
+    ConfigError,
+    load_config,
+    parse_config,
+    public_server,
+    validate_config,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-def test_claude_shape() -> None:
+def test_claude_shape(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TOKEN", raising=False)
     config = load_config(FIXTURES / "claude_desktop.json")
     assert config["format"] == "claude"
     [server] = config["servers"]
@@ -18,9 +25,31 @@ def test_claude_shape() -> None:
         "transport": "stdio",
         "command": "npx",
         "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
+        "env": {"TOKEN": ""},
         "env_keys": ["TOKEN"],
         "error": None,
     }
+
+
+def test_server_keeps_expanded_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("Z4_TOKEN", "secret-value")
+    [server] = validate_config(
+        {"mcpServers": {"fs": {"command": "npx", "env": {"TOKEN": "${Z4_TOKEN}"}}}},
+        Path("x.json"),
+    )
+    assert server["env"] == {"TOKEN": "secret-value"}
+    assert server["env_keys"] == ["TOKEN"]
+
+
+def test_public_server_drops_env() -> None:
+    [server] = validate_config(
+        {"mcpServers": {"fs": {"command": "npx", "env": {"TOKEN": "x"}}}},
+        Path("x.json"),
+    )
+    public = public_server(server)
+    assert "env" not in public
+    assert public["env_keys"] == ["TOKEN"]
+    assert public["name"] == "fs"
 
 
 def test_cursor_shape() -> None:

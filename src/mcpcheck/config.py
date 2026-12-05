@@ -150,6 +150,7 @@ def validate_config(cfg: dict[str, Any], path: Path | None = None) -> list[dict[
         server: dict[str, Any] = {
             "name": name,
             "args": args,
+            "env": env,
             "env_keys": sorted(env),
             "error": None,
         }
@@ -166,6 +167,11 @@ def validate_config(cfg: dict[str, Any], path: Path | None = None) -> list[dict[
             server["extra"] = extra
         servers.append(server)
     return servers
+
+
+def public_server(server: dict[str, Any]) -> dict[str, Any]:
+    """Copy a server entry without the expanded env values (secrets stay out of JSON)."""
+    return {key: value for key, value in server.items() if key != "env"}
 
 
 def load_config(path: Path) -> dict[str, Any]:

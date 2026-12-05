@@ -33,6 +33,23 @@ def test_config_json_schema(capsys: pytest.CaptureFixture[str]) -> None:
     assert server["error"] is None
 
 
+def test_config_json_omits_env_values(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "mcp.json"
+    path.write_text(
+        json.dumps({"mcpServers": {"fs": {"command": "npx", "env": {"TOKEN": "secret"}}}}),
+        encoding="utf-8",
+    )
+    code = main(["config", "--config", str(path), "--json"])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert '"env"' not in out
+    assert "secret" not in out
+    [config] = json.loads(out)["configs"]
+    assert config["servers"][0]["env_keys"] == ["TOKEN"]
+
+
 def test_config_json_is_deterministic(capsys: pytest.CaptureFixture[str]) -> None:
     argv = ["config", "--config", str(FIXTURES / "cursor.json"), "--json"]
     main(argv)

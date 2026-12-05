@@ -39,6 +39,7 @@ class Session:
         self.env = dict(env)
         self.cwd = cwd
         self.server_info: dict[str, Any] = {}
+        self.protocol_version: str | None = None
         self.startup_ms: float = 0.0
         self.skipped_lines = 0
         self.stderr_tail = ""
@@ -96,6 +97,8 @@ class Session:
         self.startup_ms = (time.monotonic() - begun) * 1000.0
         info = result.get("serverInfo")
         self.server_info = info if isinstance(info, dict) else {}
+        version = result.get("protocolVersion")
+        self.protocol_version = version if isinstance(version, str) else None
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         return self.server_info
 
