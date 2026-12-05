@@ -7,7 +7,7 @@ Bramka po każdym zadaniu: `make check` (ruff + pyright + pytest).
 
 ## Z1 — Szkielet projektu
 
-**Zakres:** pyproject.toml (setuptools, requires-python>=3.11, zero deps runtime), src/mcpcheck/__init__.py z __version__, cli.py z --version i --help, Makefile (check: ruff format --check, ruff check, pyright, pytest), .github/workflows/ci.yml (Ubuntu+macOS × 3.11/3.12/3.13), ruff/pyright config w pyproject.
+**Zakres:** pyproject.toml (setuptools, requires-python>=3.11, zero deps runtime), src/mcpcheck/__init__.py z __version__, cli.py z --version i --help, Makefile (check: ruff format --check, ruff check, pyright, pytest), .github/workflows/ci.yml (Ubuntu+macOS × 3.11/3.12/3.13), ruff/pyright config w pyproject. Dev extras: pytest, pytest-cov, ruff, pyright. Console script: mcpcheck.
 
 **Akceptacja:** `pip install -e .` działa w czystym venv; `mcpcheck --version` wypisuje wersję; `make check` zielone; CI zielone na 6 jobach.
 
