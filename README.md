@@ -156,6 +156,22 @@ Listed in the official MCP Registry as
 [`io.github.Matrinus/mcpcheck`](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.Matrinus/mcpcheck),
 so registry-aware clients and catalogs can find and install it.
 
+## Pre-commit
+
+Add the hook to `.pre-commit-config.yaml` so every commit checks the servers
+against the lockfile:
+
+```yaml
+repos:
+  - repo: https://github.com/Matrinus/mcpcheck
+    rev: v0.3.0
+    hooks:
+      - id: mcpcheck-verify
+```
+
+The hook runs `mcpcheck verify --config .mcp.json --lock mcp.lock.json` in the
+repository root, so `mcp.lock.json` must be committed.
+
 ## Roadmap
 
 - **v0.3** — streamable HTTP and legacy SSE transports (done).

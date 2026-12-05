@@ -1,0 +1,7 @@
+- id: mcpcheck-verify
+  name: mcpcheck verify
+  description: Fail when MCP tool schemas drift from mcp.lock.json
+  entry: mcpcheck verify --config .mcp.json --lock mcp.lock.json
+  language: python
+  pass_filenames: false
+  always_run: true
