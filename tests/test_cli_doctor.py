@@ -362,3 +362,16 @@ def test_sarif_document_is_byte_identical_across_runs(
     assert main(args) == 1
     second = capsys.readouterr().out
     assert first == second
+
+
+def test_sarif_uri_is_relative_inside_the_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """GitHub annotates only files it can map into the repo, so a config under the
+    cwd becomes a relative uri; absolute paths elsewhere are left as they are."""
+    monkeypatch.chdir(tmp_path)
+    _write_config(tmp_path, {"bomb": _server("crash")})
+    code, document = _sarif(["doctor", "--config", "mcp.json", "--format", "sarif"], capsys)
+    assert code == 1
+    location = document["runs"][0]["results"][0]["locations"][0]
+    assert location["physicalLocation"]["artifactLocation"]["uri"] == "mcp.json"

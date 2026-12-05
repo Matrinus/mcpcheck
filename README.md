@@ -92,7 +92,8 @@ runs: no timestamps, sorted keys. The only exception is `startup_ms` in
 
 `mcpcheck doctor --format sarif` writes the findings as a SARIF 2.1.0 document,
 so GitHub code scanning can show them inline on a pull request without parsing
-text. Each `DOC` id becomes one rule in the order it first appears, and every
+text. Upload the file with `github/codeql-action/upload-sarif` and the findings appear
+inline on the pull request. Each `DOC` id becomes one rule in the order it first appears, and every
 result carries a stable fingerprint so the same problem is not reported twice
 across runs. The document never contains `headers`, `env` or their values, and
 exit codes stay the same as for text output.

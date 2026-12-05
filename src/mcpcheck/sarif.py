@@ -6,6 +6,7 @@ Pure logic: findings in, a plain document out, no I/O.
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 from typing import Any
 
 from mcpcheck import __version__
@@ -16,6 +17,20 @@ SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 INFORMATION_URI = "https://github.com/Matrinus/mcpcheck"
 FINGERPRINT_KEY = "mcpcheckFinding/v1"
 LEVELS = {"error": "error", "warn": "warning", "info": "note"}
+
+
+def artifact_uri(path: str | None) -> str:
+    """Repo-relative path when the config lives under the cwd, else the path as given.
+
+    GitHub code scanning only annotates files it can map into the repository, so an
+    absolute path outside the checkout is kept as-is rather than mangled.
+    """
+    if not path:
+        return ""
+    try:
+        return Path(path).resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except (OSError, ValueError):
+        return Path(path).as_posix()
 
 
 def fingerprint(finding: dict[str, Any]) -> str:
@@ -43,7 +58,7 @@ def build_document(findings: list[dict[str, Any]]) -> dict[str, Any]:
                 "locations": [
                     {
                         "physicalLocation": {
-                            "artifactLocation": {"uri": finding["path"] or ""}
+                            "artifactLocation": {"uri": artifact_uri(finding["path"])}
                         }
                     }
                 ],
