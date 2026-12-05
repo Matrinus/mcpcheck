@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from mcpcheck.config import ConfigError, load_config, parse_config, validate_config
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def test_claude_shape() -> None:
+    config = load_config(FIXTURES / "claude_desktop.json")
+    assert config["format"] == "claude"
+    [server] = config["servers"]
+    assert server == {
+        "name": "fs",
+        "transport": "stdio",
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
+        "env_keys": ["TOKEN"],
+        "error": None,
+    }
+
+
+def test_cursor_shape() -> None:
+    config = load_config(FIXTURES / "cursor" / "mcp.json")
+    assert config["format"] == "cursor"
+    assert {server["name"] for server in config["servers"]} == {"fs", "remote"}
+
+
+def test_windsurf_shape() -> None:
+    config = load_config(FIXTURES / "windsurf" / "mcp_config.json")
+    assert config["format"] == "claude"
+
+
+def test_vscode_servers_shape() -> None:
+    config = load_config(FIXTURES / "vscode.json")
+    assert config["format"] == "vscode"
+    [server] = config["servers"]
+    assert server["command"] == "npx"
+
+
+def test_vscode_mcp_servers_shape() -> None:
+    config = load_config(FIXTURES / "vscode_mcp.json")
+    assert config["format"] == "vscode"
+    [server] = config["servers"]
+    assert server["name"] == "fs"
+
+
+def test_codex_toml_shape() -> None:
+    config = load_config(FIXTURES / "codex.toml")
+    assert config["format"] == "codex"
+    [server] = config["servers"]
+    assert server["command"] == "npx"
+    assert server["env_keys"] == ["TOKEN"]
+
+
+def test_unknown_shape_raises_config_error() -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(FIXTURES / "unknown_shape.json")
+    assert excinfo.value.key is None
+    assert excinfo.value.message == "unknown config shape"
+
+
+def test_malformed_json_raises_config_error() -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        parse_config(FIXTURES / "malformed.json")
+    assert excinfo.value.message == "invalid json"
+
+
+def test_stdio_defaults_for_args_and_env() -> None:
+    [server] = validate_config({"mcpServers": {"fs": {"command": "npx"}}}, Path("x.json"))
+    assert server["transport"] == "stdio"
+    assert server["args"] == []
+    assert server["env_keys"] == []
+    assert server["error"] is None
+
+
+def test_command_must_be_non_empty_string() -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        validate_config({"mcpServers": {"fs": {"command": ""}}}, Path("x.json"))
+    assert excinfo.value.key == "fs"
+    assert excinfo.value.message == "command must be a non-empty string"
+
+
+def test_args_must_be_list_of_strings() -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        validate_config(
+            {"mcpServers": {"fs": {"command": "npx", "args": [1]}}}, Path("x.json")
+        )
+    assert excinfo.value.message == "args must be a list of strings"
+
+
+def test_env_must_be_dict_of_strings() -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        validate_config(
+            {"mcpServers": {"fs": {"command": "npx", "env": {"TOKEN": 1}}}}, Path("x.json")
+        )
+    assert excinfo.value.message == "env must be a dict of strings"
+
+
+def test_url_transport_is_http_with_error() -> None:
+    [server] = validate_config(
+        {"mcpServers": {"remote": {"url": "https://example.com/mcp"}}}, Path("x.json")
+    )
+    assert server["transport"] == "http"
+    assert server["command"] is None
+    assert server["error"] == "unsupported transport (v0.2)"
+
+
+def test_server_without_command_or_url_raises() -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        validate_config({"mcpServers": {"fs": {"args": []}}}, Path("x.json"))
+    assert excinfo.value.key == "fs"
+    assert excinfo.value.message == "server has neither command nor url"
+
+
+def test_unknown_keys_are_preserved_in_extra() -> None:
+    [server] = validate_config(
+        {"mcpServers": {"fs": {"command": "npx", "timeout": 30}}}, Path("x.json")
+    )
+    assert server["extra"] == {"timeout": 30}

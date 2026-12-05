@@ -1,0 +1,6 @@
+[mcp_servers.fs]
+command = "npx"
+args = ["-y", "server-filesystem"]
+
+[mcp_servers.fs.env]
+TOKEN = "${TOKEN:-}"

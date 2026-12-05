@@ -1,18 +1,9 @@
 {
   "mcpServers": {
-    "local": {
-      "command": "node",
-      "args": ["server.js"],
-      "env": {
-        "API_KEY": "${API_KEY}"
-      }
-    },
-    "with-default": {
-      "command": "node",
-      "args": ["server.js"],
-      "env": {
-        "PORT": "${PORT:-8080}"
-      }
+    "fs": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
+      "env": {"TOKEN": "${TOKEN:-}"}
     }
   }
 }

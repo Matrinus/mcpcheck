@@ -3,52 +3,175 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import tomllib
 from pathlib import Path
+from typing import Any
 
 ENV_PATTERN = re.compile(r"\$\{([^}:]+)(?::-([^}]*))?\}")
+KNOWN_SERVER_KEYS = frozenset({"command", "args", "env", "url"})
+HTTP_ERROR = "unsupported transport (v0.2)"
+
+
+class ConfigError(Exception):
+    """A configuration problem tied to a file and optionally a server key."""
+
+    def __init__(self, path: Path | None, key: str | None, message: str) -> None:
+        self.path = path
+        self.key = key
+        self.message = message
+        where = f"{path}: " if path is not None else ""
+        named = f"[{key}] " if key is not None else ""
+        super().__init__(f"{where}{named}{message}")
 
 
 def expand_env(value: str) -> str:
     def repl(m: re.Match[str]) -> str:
         name = m.group(1)
-        default = m.group(2) or ""
-        if default == "" and name.lower() != name:
-            got = os.environ.get(name)
-            if got is None:
-                raise KeyError(name)
-            return got
-        return os.environ.get(name, default)
+        default = m.group(2)
+        found = os.environ.get(name)
+        if found is not None:
+            return found
+        if default is not None:
+            return default
+        raise ConfigError(None, name, f"unset variable: {name}")
 
     return ENV_PATTERN.sub(repl, value)
 
 
-def discover_configs(home: Path | None = None) -> list[Path]:
-    base = home or Path.home()
-    out: list[Path] = []
-    paths = [
-        base / ".claude_desktop.json",
-        base / ".cursor" / "mcp.json",
-        base / ".vscode" / "settings.json",
-        base / ".mcp.json",
+def _discovery_paths(home: Path, platform: str) -> list[Path]:
+    if platform == "darwin":
+        claude = home / "Library/Application Support/Claude/claude_desktop_config.json"
+        vscode = home / "Library/Application Support/Code/User/mcp.json"
+    else:
+        claude = home / ".config/Claude/claude_desktop_config.json"
+        vscode = home / ".config/Code/User/mcp.json"
+    return [
+        claude,
+        home / ".cursor" / "mcp.json",
+        vscode,
+        home / ".codeium" / "windsurf" / "mcp_config.json",
+        home / ".codex" / "config.toml",
+        Path(".mcp.json"),
+        Path(".vscode") / "mcp.json",
     ]
-    for p in paths:
-        if p.is_file():
-            out.append(p)
-    return out
 
 
-def parse_config(path: Path) -> dict:
-    if path.suffix == ".json":
-        return json.loads(path.read_text(encoding="utf-8"))
+def discover_configs(home: Path | None = None, platform: str | None = None) -> list[Path]:
+    base = home if home is not None else Path.home()
+    system = platform if platform is not None else sys.platform
+    found = [path for path in _discovery_paths(base, system) if path.is_file()]
+    unique = dict.fromkeys(found)
+    return sorted(unique, key=str)
+
+
+def detect_format(path: Path, data: dict[str, Any]) -> str:
     if path.suffix == ".toml":
-        return tomllib.loads(path.read_text(encoding="utf-8"))
-    raise ValueError(f"unknown config shape: {path}")
+        return "codex"
+    parts = path.parts
+    if any(part in {".cursor", "cursor"} for part in parts):
+        return "cursor"
+    if any("windsurf" in part for part in parts):
+        # Windsurf shares the Claude/Cursor mcpServers shape; no separate enum value.
+        return "claude"
+    if "Code" in parts and "User" in parts:
+        return "vscode"
+    if path.name == "claude_desktop_config.json":
+        return "claude"
+    if "servers" in data or isinstance(data.get("mcp"), dict):
+        return "vscode"
+    if "mcpServers" in data:
+        return "claude"
+    return "unknown"
 
 
-def validate_config(cfg: dict) -> dict:
-    return cfg
+def _servers_section(data: dict[str, Any], path: Path | None) -> dict[str, Any]:
+    if isinstance(data.get("mcp_servers"), dict):
+        return data["mcp_servers"]
+    for key in ("mcpServers", "servers"):
+        section = data.get(key)
+        if isinstance(section, dict):
+            return section
+    mcp = data.get("mcp")
+    if isinstance(mcp, dict) and isinstance(mcp.get("servers"), dict):
+        return mcp["servers"]
+    raise ConfigError(path, None, "unknown config shape")
 
 
-def config_to_json(cfg: dict) -> dict:
-    return cfg
+def parse_config(path: Path) -> dict[str, Any]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ConfigError(path, None, "cannot read config") from exc
+    try:
+        if path.suffix == ".json":
+            data = json.loads(text)
+        elif path.suffix == ".toml":
+            data = tomllib.loads(text)
+        else:
+            raise ConfigError(path, None, "unknown config shape")
+    except json.JSONDecodeError as exc:
+        raise ConfigError(path, None, "invalid json") from exc
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(path, None, "invalid toml") from exc
+    if not isinstance(data, dict):
+        raise ConfigError(path, None, "unknown config shape")
+    return data
+
+
+def _string_list(value: Any, path: Path | None, name: str) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ConfigError(path, name, "args must be a list of strings")
+    return [expand_env(item) for item in value]
+
+
+def _string_env(value: Any, path: Path | None, name: str) -> dict[str, str]:
+    if not isinstance(value, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in value.items()
+    ):
+        raise ConfigError(path, name, "env must be a dict of strings")
+    return {key: expand_env(item) for key, item in sorted(value.items())}
+
+
+def validate_config(cfg: dict[str, Any], path: Path | None = None) -> list[dict[str, Any]]:
+    section = _servers_section(cfg, path)
+    servers: list[dict[str, Any]] = []
+    for name in sorted(section):
+        entry = section[name]
+        if not isinstance(entry, dict):
+            raise ConfigError(path, name, "server entry is not an object")
+        command = entry.get("command")
+        url = entry.get("url")
+        if command is None and url is None:
+            raise ConfigError(path, name, "server has neither command nor url")
+        args = _string_list(entry.get("args", []), path, name)
+        env = _string_env(entry.get("env", {}), path, name)
+        extra = {key: value for key, value in entry.items() if key not in KNOWN_SERVER_KEYS}
+        server: dict[str, Any] = {
+            "name": name,
+            "args": args,
+            "env_keys": sorted(env),
+            "error": None,
+        }
+        if command is not None:
+            if not isinstance(command, str) or command == "":
+                raise ConfigError(path, name, "command must be a non-empty string")
+            server["transport"] = "stdio"
+            server["command"] = expand_env(command)
+        else:
+            server["transport"] = "http"
+            server["command"] = None
+            server["error"] = HTTP_ERROR
+        if extra:
+            server["extra"] = extra
+        servers.append(server)
+    return servers
+
+
+def load_config(path: Path) -> dict[str, Any]:
+    data = parse_config(path)
+    return {
+        "path": str(path),
+        "format": detect_format(path, data),
+        "servers": validate_config(data, path),
+    }

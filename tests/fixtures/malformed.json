@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "local": {
-      "command": "node"
+    "fs": {
+      "command": "npx"
     }
   }

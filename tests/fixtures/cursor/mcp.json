@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "fs": {
+      "command": "npx",
+      "args": ["-y", "server-filesystem"]
+    },
+    "remote": {
+      "url": "https://example.com/mcp"
+    }
+  }
+}
