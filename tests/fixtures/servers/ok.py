@@ -3,6 +3,8 @@
 import json
 import sys
 
+MODE = sys.argv[1] if len(sys.argv) > 1 else ""
+
 TOOLS = [
     {
         "name": "echo",
@@ -19,6 +21,13 @@ TOOLS = [
         },
     },
 ]
+
+if MODE == "schema-v2":
+    TOOLS[0]["inputSchema"]["properties"]["loud"] = {"type": "boolean"}
+elif MODE == "desc-v2":
+    TOOLS[0]["description"] = "Echo the input back, loudly"
+elif MODE == "single":
+    TOOLS.pop()
 
 
 def send(payload):

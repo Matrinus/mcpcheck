@@ -13,6 +13,19 @@ from mcpcheck.config import (
     load_config,
     public_server,
 )
+from mcpcheck.lockfile import (
+    FAIL_ON_CHOICES,
+    LockError,
+    build_lock,
+    diff_locks,
+    failed_servers,
+    fails_policy,
+    format_changes,
+    parse_lock,
+    render_lock,
+    skipped_servers,
+    summarize,
+)
 from mcpcheck.probe import probe_all
 
 
@@ -79,6 +92,60 @@ def _build_parser() -> argparse.ArgumentParser:
     probe.add_argument(
         "--json", action="store_true", dest="as_json", help="machine-readable output"
     )
+    lock = commands.add_parser("lock", help="probe servers and write mcp.lock.json")
+    lock.add_argument(
+        "--config",
+        action="append",
+        dest="configs",
+        type=Path,
+        metavar="PATH",
+        help="config file to read instead of discovery (repeatable)",
+    )
+    lock.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        default=Path("mcp.lock.json"),
+        metavar="PATH",
+        help="lockfile to write (default mcp.lock.json)",
+    )
+    lock.add_argument(
+        "--concurrency",
+        type=int,
+        default=4,
+        metavar="N",
+        help="servers probed in parallel (default 4)",
+    )
+    lock.add_argument(
+        "--allow-partial",
+        action="store_true",
+        help="write the lock even when some servers failed",
+    )
+    verify = commands.add_parser("verify", help="compare live tools with the lockfile")
+    verify.add_argument(
+        "--config",
+        action="append",
+        dest="configs",
+        type=Path,
+        metavar="PATH",
+        help="config file to read instead of discovery (repeatable)",
+    )
+    verify.add_argument(
+        "--lock",
+        type=Path,
+        default=Path("mcp.lock.json"),
+        metavar="PATH",
+        help="lockfile to verify against (default mcp.lock.json)",
+    )
+    verify.add_argument(
+        "--fail-on",
+        choices=FAIL_ON_CHOICES,
+        default="any",
+        help="which changes make the command fail (default any)",
+    )
+    verify.add_argument(
+        "--json", action="store_true", dest="as_json", help="machine-readable output"
+    )
     return parser
 
 
@@ -143,12 +210,19 @@ def _print_probe_table(results: list[dict[str, Any]]) -> None:
         )
 
 
-def _cmd_probe(args: argparse.Namespace) -> int:
-    paths = args.configs if args.configs is not None else discover_configs()
+def _servers_from(
+    configs: list[Path] | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    paths = configs if configs is not None else discover_configs()
     documents, errors = _load_documents(paths)
+    servers = [server for cfg in documents for server in cfg["servers"]]
+    return servers, errors
+
+
+def _cmd_probe(args: argparse.Namespace) -> int:
+    servers, errors = _servers_from(args.configs)
     for err in errors:
         print(f"{err['path']}: {err['message']}", file=sys.stderr)
-    servers = [server for cfg in documents for server in cfg["servers"]]
     if args.only:
         known = {server["name"] for server in servers}
         unknown = [name for name in args.only if name not in known]
@@ -166,6 +240,75 @@ def _cmd_probe(args: argparse.Namespace) -> int:
     return 1 if failed or errors else 0
 
 
+def _cmd_lock(args: argparse.Namespace) -> int:
+    servers, errors = _servers_from(args.configs)
+    for err in errors:
+        print(f"{err['path']}: {err['message']}", file=sys.stderr)
+    if errors:
+        return 2
+    results = probe_all(servers, concurrency=args.concurrency)
+    for name in skipped_servers(results):
+        print(f"skipped {name}", file=sys.stderr)
+    failed = failed_servers(results)
+    if failed and not args.allow_partial:
+        print(f"failed servers: {', '.join(failed)}", file=sys.stderr)
+        return 3
+    args.output.write_text(render_lock(build_lock(results)), encoding="utf-8")
+    print(f"wrote {args.output}")
+    return 0
+
+
+def _cmd_verify(args: argparse.Namespace) -> int:
+    if not args.lock.is_file():
+        print('run "mcpcheck lock" first', file=sys.stderr)
+        return 2
+    try:
+        lock = parse_lock(args.lock.read_text(encoding="utf-8"))
+    except (OSError, LockError) as exc:
+        print(f"{args.lock}: {exc}", file=sys.stderr)
+        return 2
+    servers, errors = _servers_from(args.configs)
+    for err in errors:
+        print(f"{err['path']}: {err['message']}", file=sys.stderr)
+    if errors:
+        return 2
+    results = probe_all(servers)
+    for name in skipped_servers(results):
+        print(f"skipped {name}", file=sys.stderr)
+    failed = failed_servers(results)
+    if failed:
+        print(f"failed servers: {', '.join(failed)}", file=sys.stderr)
+        if args.as_json:
+            output = {
+                "schema": 1,
+                "changes": [],
+                "summary": {"added": 0, "removed": 0, "changed": 0},
+                "errors": [f"server did not respond: {name}" for name in failed],
+            }
+            print(json.dumps(output, sort_keys=True, indent=2))
+        return 3
+    changes = diff_locks(
+        lock,
+        build_lock(results),
+        skip=frozenset(skipped_servers(results)),
+    )
+    summary = summarize(changes)
+    if args.as_json:
+        output = {"schema": 1, "changes": changes, "summary": summary, "errors": []}
+        print(json.dumps(output, sort_keys=True, indent=2))
+    else:
+        for line in format_changes(changes):
+            print(line)
+        if changes:
+            print(
+                f"{summary['added']} added, {summary['removed']} removed, "
+                f"{summary['changed']} changed"
+            )
+        else:
+            print("no changes")
+    return 1 if fails_policy(changes, args.fail_on) else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -173,6 +316,10 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_config(args.configs, args.as_json)
     if args.command == "probe":
         return _cmd_probe(args)
+    if args.command == "lock":
+        return _cmd_lock(args)
+    if args.command == "verify":
+        return _cmd_verify(args)
     parser.print_help()
     return 2
 
