@@ -72,15 +72,6 @@ def test_lock_allow_partial_writes_working_servers(tmp_path: Path) -> None:
     assert server == "fs"
 
 
-def test_lock_skips_unsupported_transport(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    config = _write_config(tmp_path, {"remote": {"url": "https://example.com/mcp"}})
-    output = _lock(tmp_path, config)
-    assert json.loads(output.read_text(encoding="utf-8"))["servers"] == {}
-    assert "skipped remote" in capsys.readouterr().err
-
-
 def test_verify_without_changes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     config = _write_config(tmp_path, {"fs": _server("ok")})
     lock = _lock(tmp_path, config)

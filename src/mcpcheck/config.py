@@ -7,10 +7,12 @@ import sys
 import tomllib
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 ENV_PATTERN = re.compile(r"\$\{([^}:]+)(?::-([^}]*))?\}")
-KNOWN_SERVER_KEYS = frozenset({"command", "args", "env", "url"})
-HTTP_ERROR = "unsupported transport (v0.2)"
+KNOWN_SERVER_KEYS = frozenset({"command", "args", "env", "url", "type", "headers"})
+URL_SCHEMES = frozenset({"http", "https"})
+HTTP_TYPES = frozenset({"http", "streamable-http"})
 
 
 class ConfigError(Exception):
@@ -133,6 +135,39 @@ def _string_env(value: Any, path: Path | None, name: str) -> dict[str, str]:
     return {key: expand_env(item) for key, item in sorted(value.items())}
 
 
+def _string_headers(value: Any, path: Path | None, name: str) -> dict[str, str]:
+    if not isinstance(value, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in value.items()
+    ):
+        raise ConfigError(path, name, "headers must be a dict of strings")
+    return {key: expand_env(item) for key, item in sorted(value.items())}
+
+
+def _url_transport(entry: dict[str, Any], path: Path | None, name: str) -> str:
+    declared = entry.get("type")
+    if declared is not None:
+        if not isinstance(declared, str):
+            raise ConfigError(path, name, "type must be a string")
+        normalized = declared.lower()
+        if normalized in HTTP_TYPES:
+            return "http"
+        if normalized == "sse":
+            return "sse"
+        raise ConfigError(path, name, f"unknown transport type: {declared}")
+    return "http"
+
+
+def _validated_url(value: Any, path: Path | None, name: str) -> str:
+    if not isinstance(value, str) or value == "":
+        raise ConfigError(path, name, "url must be a non-empty string")
+    scheme = urlsplit(value).scheme.lower()
+    if scheme not in URL_SCHEMES:
+        raise ConfigError(
+            path, name, f"url scheme must be http or https: {scheme or '(none)'}"
+        )
+    return value
+
+
 def validate_config(cfg: dict[str, Any], path: Path | None = None) -> list[dict[str, Any]]:
     section = _servers_section(cfg, path)
     servers: list[dict[str, Any]] = []
@@ -160,9 +195,12 @@ def validate_config(cfg: dict[str, Any], path: Path | None = None) -> list[dict[
             server["transport"] = "stdio"
             server["command"] = expand_env(command)
         else:
-            server["transport"] = "http"
+            headers = _string_headers(entry.get("headers", {}), path, name)
+            server["transport"] = _url_transport(entry, path, name)
             server["command"] = None
-            server["error"] = HTTP_ERROR
+            server["url"] = _validated_url(url, path, name)
+            server["headers"] = headers
+            server["header_keys"] = sorted(headers)
         if extra:
             server["extra"] = extra
         servers.append(server)
@@ -170,8 +208,8 @@ def validate_config(cfg: dict[str, Any], path: Path | None = None) -> list[dict[
 
 
 def public_server(server: dict[str, Any]) -> dict[str, Any]:
-    """Copy a server entry without the expanded env values (secrets stay out of JSON)."""
-    return {key: value for key, value in server.items() if key != "env"}
+    """Copy a server entry without expanded env/header values (secrets stay out)."""
+    return {key: value for key, value in server.items() if key not in {"env", "headers"}}
 
 
 def load_config(path: Path) -> dict[str, Any]:

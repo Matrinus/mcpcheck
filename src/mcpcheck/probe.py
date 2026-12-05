@@ -7,6 +7,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
+from mcpcheck.http_session import HttpSession
 from mcpcheck.protocol import Session, TransportError
 
 PAGINATION_LIMIT = 50
@@ -37,10 +38,16 @@ def _tool_entry(tool: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _empty_result(name: str, config_path: str | None = None) -> dict[str, Any]:
+def _empty_result(
+    name: str,
+    config_path: str | None = None,
+    header_keys: list[str] | None = None,
+) -> dict[str, Any]:
     return {
         "name": name,
         "config_path": config_path,
+        "header_keys": header_keys or [],
+        "transport": "stdio",
         "status": "error",
         "startup_ms": 0,
         "protocol_version": None,
@@ -54,7 +61,7 @@ def _empty_result(name: str, config_path: str | None = None) -> dict[str, Any]:
 
 
 def _collect_tools(
-    session: Session, timeout: float
+    session: Session | HttpSession, timeout: float
 ) -> tuple[list[dict[str, Any]], list[str], str | None]:
     """Merge paginated tools/list pages; return tools, duplicate names, limit error."""
     tools: list[dict[str, Any]] = []
@@ -83,7 +90,7 @@ def _collect_tools(
             return tools, sorted(duplicates), "pagination limit"
 
 
-def _resource_count(session: Session, timeout: float) -> int:
+def _resource_count(session: Session | HttpSession, timeout: float) -> int:
     """Best-effort resources/list: any failure just means zero resources."""
     try:
         result = session.request("resources/list", timeout=timeout)
@@ -93,27 +100,43 @@ def _resource_count(session: Session, timeout: float) -> int:
     return len(resources) if isinstance(resources, list) else 0
 
 
-def probe_server(server: dict[str, Any], timeout: float = 5.0) -> dict[str, Any]:
-    name = server.get("name")
-    config_path = server.get("config_path")
-    result = _empty_result(
-        name if isinstance(name, str) else "",
-        config_path if isinstance(config_path, str) else None,
-    )
-    if server.get("transport") != "stdio":
-        result["status"] = "unsupported"
-        result["error"] = server.get("error")
-        return result
+def _session_for(server: dict[str, Any]) -> Session | HttpSession:
+    transport = server.get("transport")
+    if transport == "http":
+        url = server.get("url")
+        headers = server.get("headers")
+        if not isinstance(url, str) or not url:
+            raise TransportError("protocol", "no url")
+        return HttpSession(url, headers if isinstance(headers, dict) else {})
+    if transport == "sse":
+        raise TransportError("protocol", "legacy SSE transport is not supported yet")
     command = server.get("command")
     if not command:
-        result["error"] = "no command"
-        return result
+        raise TransportError("protocol", "no command")
     args = server.get("args")
     env = server.get("env")
-    session = Session(
+    return Session(
         [command, *(args if isinstance(args, list) else [])],
         env if isinstance(env, dict) else {},
     )
+
+
+def probe_server(server: dict[str, Any], timeout: float = 5.0) -> dict[str, Any]:
+    name = server.get("name")
+    config_path = server.get("config_path")
+    header_keys = server.get("header_keys")
+    result = _empty_result(
+        name if isinstance(name, str) else "",
+        config_path if isinstance(config_path, str) else None,
+        header_keys if isinstance(header_keys, list) else None,
+    )
+    transport = server.get("transport")
+    result["transport"] = transport if isinstance(transport, str) else "stdio"
+    try:
+        session = _session_for(server)
+    except TransportError as exc:
+        result["error"] = str(exc)
+        return result
     try:
         session.start(timeout=timeout)
         result["status"] = "ok"
@@ -141,8 +164,12 @@ def probe_server(server: dict[str, Any], timeout: float = 5.0) -> dict[str, Any]
 
 
 def public_result(result: dict[str, Any]) -> dict[str, Any]:
-    """Result without the internal config path (keeps the probe JSON schema stable)."""
-    return {key: value for key, value in result.items() if key != "config_path"}
+    """Result without internal fields (keeps the probe JSON schema stable)."""
+    return {
+        key: value
+        for key, value in result.items()
+        if key not in {"config_path", "transport", "headers"}
+    }
 
 
 def probe_all(
@@ -164,6 +191,14 @@ def probe_all(
                     server.get("config_path")
                     if isinstance(server.get("config_path"), str)
                     else None,
+                    server.get("header_keys")
+                    if isinstance(server.get("header_keys"), list)
+                    else None,
+                )
+                failed["transport"] = (
+                    server.get("transport")
+                    if isinstance(server.get("transport"), str)
+                    else "stdio"
                 )
                 failed["error"] = str(exc)
                 results.append(failed)

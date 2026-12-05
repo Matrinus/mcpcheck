@@ -63,6 +63,27 @@ def test_probe_json_has_no_env_values(
     assert "supersecret" not in out
 
 
+def test_probe_json_has_header_keys_for_remote_servers(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _write_config(
+        tmp_path,
+        {
+            "remote": {
+                "url": "http://127.0.0.1:1/mcp",
+                "headers": {"Authorization": "Bearer sekret"},
+            }
+        },
+    )
+    code = main(["probe", "--config", str(path), "--timeout", "0.5", "--json"])
+    out = capsys.readouterr().out
+    [server] = json.loads(out)["servers"]
+    assert code == 1
+    assert server["header_keys"] == ["Authorization"]
+    assert "headers" not in server
+    assert "sekret" not in out
+
+
 def test_probe_two_runs_are_identical(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -105,16 +126,6 @@ def test_probe_table_output(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].split() == ["name", "status", "startup", "tools"]
     assert lines[1].split()[:2] == ["ok", "ok"]
-
-
-def test_unsupported_server_does_not_fail(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    path = _write_config(tmp_path, {"remote": {"url": "https://example.com/mcp"}})
-    code, document = _run(capsys, ["probe", "--config", str(path), "--json"])
-    [server] = document["servers"]
-    assert code == 0
-    assert server["status"] == "unsupported"
 
 
 def test_config_env_reaches_probe_but_stays_out_of_json(

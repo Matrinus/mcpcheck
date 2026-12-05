@@ -139,6 +139,8 @@ def test_ok_reports_two_tools_and_stable_hashes() -> None:
     assert set(result) == {
         "name",
         "config_path",
+        "header_keys",
+        "transport",
         "status",
         "startup_ms",
         "protocol_version",
@@ -198,23 +200,22 @@ def test_spawn_failure_is_an_error() -> None:
     assert (result["error"] or "").startswith("spawn:")
 
 
-def test_http_transport_is_unsupported_without_starting(
-    guard: list[int],
-) -> None:
+def test_http_transport_is_no_longer_unsupported() -> None:
+    """Z10: the unsupported branch is gone; a bad URL is a normal error."""
     result = probe_server(
         {
             "name": "remote",
             "transport": "http",
             "command": None,
-            "args": [],
-            "env": {},
-            "env_keys": [],
-            "error": "unsupported transport (v0.2)",
-        }
+            "url": "http://127.0.0.1:1/mcp",
+            "headers": {},
+            "header_keys": [],
+            "error": None,
+        },
+        timeout=0.5,
     )
-    assert result["status"] == "unsupported"
-    assert result["error"] == "unsupported transport (v0.2)"
-    assert guard == []
+    assert result["status"] == "error"
+    assert result["status"] != "unsupported"
 
 
 def test_session_receives_expanded_env() -> None:

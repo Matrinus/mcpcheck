@@ -129,13 +129,74 @@ def test_env_must_be_dict_of_strings() -> None:
     assert excinfo.value.message == "env must be a dict of strings"
 
 
-def test_url_transport_is_http_with_error() -> None:
+def test_url_without_type_is_http() -> None:
     [server] = validate_config(
         {"mcpServers": {"remote": {"url": "https://example.com/mcp"}}}, Path("x.json")
     )
     assert server["transport"] == "http"
     assert server["command"] is None
-    assert server["error"] == "unsupported transport (v0.2)"
+    assert server["url"] == "https://example.com/mcp"
+    assert server["header_keys"] == []
+    assert server["error"] is None
+
+
+@pytest.mark.parametrize("declared", ["http", "streamable-http"])
+def test_streamable_http_type_is_http(declared: str) -> None:
+    [server] = validate_config(
+        {"mcpServers": {"remote": {"url": "http://localhost:9000/mcp", "type": declared}}},
+        Path("x.json"),
+    )
+    assert server["transport"] == "http"
+
+
+def test_sse_type_is_recognized() -> None:
+    [server] = validate_config(
+        {"mcpServers": {"remote": {"url": "http://localhost:9000/sse", "type": "sse"}}},
+        Path("x.json"),
+    )
+    assert server["transport"] == "sse"
+
+
+def test_url_scheme_must_be_http_or_https() -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        validate_config(
+            {"mcpServers": {"remote": {"url": "ftp://example.com/mcp"}}}, Path("x.json")
+        )
+    assert excinfo.value.key == "remote"
+    assert "url scheme must be http or https" in excinfo.value.message
+
+
+def test_headers_are_expanded_and_listed_as_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("Z10_TOKEN", "secret-value")
+    [server] = validate_config(
+        {
+            "mcpServers": {
+                "remote": {
+                    "url": "https://example.com/mcp",
+                    "headers": {"Authorization": "Bearer ${Z10_TOKEN}"},
+                }
+            }
+        },
+        Path("x.json"),
+    )
+    assert server["headers"] == {"Authorization": "Bearer secret-value"}
+    assert server["header_keys"] == ["Authorization"]
+    assert "headers" not in public_server(server)
+
+
+def test_headers_must_be_dict_of_strings() -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        validate_config(
+            {
+                "mcpServers": {
+                    "remote": {"url": "https://example.com/mcp", "headers": {"X": 1}}
+                }
+            },
+            Path("x.json"),
+        )
+    assert excinfo.value.message == "headers must be a dict of strings"
 
 
 def test_server_without_command_or_url_raises() -> None:

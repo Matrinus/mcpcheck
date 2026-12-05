@@ -42,7 +42,8 @@ def build_lock(results: list[dict[str, Any]], version: str = __version__) -> dic
                 "schema_sha256": tool["schema_sha256"],
                 "description_sha256": description_sha256(tool.get("description")),
             }
-        servers[result["name"]] = {"transport": "stdio", "tools": tools}
+        transport = result.get("transport", "stdio")
+        servers[result["name"]] = {"transport": transport, "tools": tools}
     return {
         "lockfile_version": LOCKFILE_VERSION,
         "generated_by": f"mcpcheck {version}",
