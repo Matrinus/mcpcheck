@@ -588,3 +588,50 @@ sterowane query stringiem: `/mcp?mode=json|sse|paged|fail401|fail500|badtype|slo
 **Akceptacja:** 15 wierszy tabeli zielonych; `make check`; `bash demo.sh` bez zmian (nadal stdio);
 `mcpcheck probe` na prawdziwym `https://` (jeśli sieć w testach jest niedozwolona, pomiń — nie mockuj
 sukcesu); w `--json` nie ma nagłówków ani env.
+
+## Z11 — hook pre-commit
+
+Cel: ktoś może dodać mcpcheck do `.pre-commit-config.yaml` jedną linią i mieć `verify` przy każdym commicie.
+
+### `.pre-commit-hooks.yaml` (w katalogu głównym repo)
+
+Dokładnie jeden hook:
+
+| pole | wartość |
+|---|---|
+| `id` | `mcpcheck-verify` |
+| `name` | `mcpcheck verify` |
+| `description` | `Fail when MCP tool schemas drift from mcp.lock.json` |
+| `entry` | `mcpcheck verify --config .mcp.json --lock mcp.lock.json` |
+| `language` | `python` |
+| `pass_filenames` | `false` |
+| `always_run` | `true` |
+
+Ścieżki w `entry` są jawne — hook nie może zależeć od domyślnych wartości CLI.
+
+### README — sekcja `Pre-commit`
+
+Blok YAML, który użytkownik wkleja do `.pre-commit-config.yaml`:
+
+```yaml
+repos:
+  - repo: https://github.com/Matrinus/mcpcheck
+    rev: v0.3.0
+    hooks:
+      - id: mcpcheck-verify
+```
+
+Plus jedno zdanie: hook uruchamia `verify` w katalogu repo, więc `mcp.lock.json` musi być zacommitowany.
+
+### Testy — `tests/test_precommit.py`
+
+| # | przypadek | oczekiwanie |
+|---|---|---|
+| 1 | `.pre-commit-hooks.yaml` | zawiera `id: mcpcheck-verify`, `language: python`, `pass_filenames: false`, `always_run: true` |
+| 2 | `entry` w hooku == komenda z README | ten sam string `mcpcheck verify --config .mcp.json --lock mcp.lock.json` |
+| 3 | e2e: katalog z `.mcp.json` (fixture `ok.py`) + świeży lock | `mcpcheck verify --config .mcp.json --lock mcp.lock.json` → exit 0 |
+| 4 | e2e: lock z innym schematem | exit 1 (to jest sens hooka) |
+
+Bez zależności YAML w runtime — test 1/2 czytają plik tekstowo.
+
+**Akceptacja:** 4 wiersze zielone; `make check`; hook ma ścieżki jawne; README i hook mówią to samo.
