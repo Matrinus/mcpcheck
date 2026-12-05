@@ -56,8 +56,8 @@ config and probe see both servers, the lock matches, a changed schema turns
 pipx install git+https://github.com/Matrinus/mcpcheck
 pip install git+https://github.com/Matrinus/mcpcheck
 
-# from PyPI, once 0.1.0 is published
-pipx install mcpcheck
+# from PyPI, once 0.1.0 is published (the distribution is mcpcheck-cli, the command is mcpcheck)
+pipx install mcpcheck-cli
 ```
 
 `pipx` keeps the CLI in its own environment (recommended); `pip` installs it into

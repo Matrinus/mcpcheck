@@ -320,7 +320,8 @@ konfigu jest cichy (żadnego false-positive); `--security` nie zmienia statusu w
 2. Trzy badge: CI (`workflows/ci.yml`), License (MIT), Python (≥3.11).
 3. `Status: v0.1.0` — bez „in development”.
 4. **Demo**: blok z `docs/demo.txt` (prawdziwy transcript, nie wymyślony) + jedno zdanie, co widać.
-5. `Install`: `pipx install mcpcheck` oraz `pip install mcpcheck` (w kolejności).
+5. `Install`: `pipx install mcpcheck-cli` oraz `pip install mcpcheck-cli` (dystrybucja `mcpcheck-cli`,
+   komenda `mcpcheck`; nazwa `mcpcheck` jest na PyPI zablokowana jako zbyt podobna do `mcp-check`).
 6. `Quickstart`: 5 komend, każda z jednozdaniowym opisem: `config`, `probe`, `lock`, `verify`, `doctor`.
 7. `What it does` — tabela komenda → co zwraca → kod wyjścia.
 8. `How it works` — handshake, hash schematu, brak `tools/call`, env nie trafia do JSON.
