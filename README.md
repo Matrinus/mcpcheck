@@ -9,7 +9,9 @@ diff tool schemas in CI so your agent does not silently gain or lose abilities.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
-**Status: v0.1.0**
+**Status: v0.2.0**
+
+<!-- mcp-name: io.github.Matrinus/mcpcheck -->
 
 ## Demo
 
@@ -79,10 +81,12 @@ mcpcheck doctor --config mcp.json --security     # aggregate findings and securi
 | `lock`   | writes `mcp.lock.json` for servers that answered                         | 0, 2, 3   |
 | `verify` | added / removed / changed tools versus the lockfile                      | 0, 1, 2, 3 |
 | `doctor` | findings `DOC001`–`DOC009` with severity and an actionable hint          | 0, 1, 2   |
+| `serve`  | mcpcheck as an MCP server over stdio, exposing `verify` and `doctor`     | 0, 2      |
 
-`--json` is available on every command and is byte-stable across runs: no
-timestamps, sorted keys. The only exception is `startup_ms` in `probe`, which
-measures real process startup.
+`--json` is available on every reporting command and is byte-stable across
+runs: no timestamps, sorted keys. The only exception is `startup_ms` in
+`probe`, which measures real process startup; `serve` speaks JSON-RPC instead of
+`--json`.
 
 ## How it works
 
@@ -131,9 +135,25 @@ Inputs: `config` (default `.mcp.json`), `lock` (default `mcp.lock.json`),
 (default `5`). Pin the tag to the version of `mcpcheck` that wrote the lockfile;
 see [`action.yml`](action.yml) for the full definition.
 
+## Use it as an MCP server
+
+`mcpcheck serve` makes mcpcheck itself an MCP server over stdio, so an agent can
+check its own environment. It exposes exactly two read-only tools, `verify` and
+`doctor`. Add it to a client config:
+
+```json
+{"mcpServers":{"mcpcheck":{"command":"mcpcheck","args":["serve"]}}}
+```
+
+Arguments are limited to `config` paths (`.json`/`.toml`), `lock`, `fail_on`,
+`security` and `timeout`; no `command`, `args` or `env` is accepted, so nothing
+from the client is executed, and each response is capped at 8192 bytes. See
+[`docs/mcp-server.md`](docs/mcp-server.md) for the protocol, tools and limits.
+
 ## Roadmap
 
-- **v0.2** — HTTP/SSE transports, `--watch`, pre-commit hook.
+- **v0.2** — own MCP server (`serve`) with `verify` and `doctor` as tools;
+  HTTP/SSE transports, `--watch`, pre-commit hook.
 - **v0.3** — per-project policy (`policy.yaml`), SARIF export for code scanning.
 - **v0.4** — compare two machines: what one has that the other does not.
 

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Matrinus/mcpcheck",
+  "description": "Verify MCP tool schemas against a lockfile and diagnose your MCP setup.",
+  "version": "0.2.0",
+  "repository": {
+    "url": "https://github.com/Matrinus/mcpcheck",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "mcpcheck-cli",
+      "version": "0.2.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

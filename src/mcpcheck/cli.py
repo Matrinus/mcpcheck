@@ -8,10 +8,10 @@ from typing import Any
 
 from mcpcheck import __version__, doctor
 from mcpcheck.config import (
-    ConfigError,
     discover_configs,
-    load_config,
+    load_documents,
     public_server,
+    servers_from,
 )
 from mcpcheck.lockfile import (
     FAIL_ON_CHOICES,
@@ -27,6 +27,7 @@ from mcpcheck.lockfile import (
     summarize,
 )
 from mcpcheck.probe import probe_all, public_result
+from mcpcheck.serve import Server, run_stdio
 
 
 def _add_timeout(parser: argparse.ArgumentParser) -> None:
@@ -192,34 +193,24 @@ def _build_parser() -> argparse.ArgumentParser:
     doctor.add_argument(
         "--json", action="store_true", dest="as_json", help="machine-readable output"
     )
+    serve = commands.add_parser("serve", help="run mcpcheck as an MCP server over stdio")
+    serve.add_argument(
+        "--config",
+        action="append",
+        dest="configs",
+        type=Path,
+        metavar="PATH",
+        help="config file to read instead of discovery (repeatable)",
+    )
+    _add_timeout(serve)
+    serve.add_argument(
+        "--max-items",
+        type=int,
+        default=20,
+        metavar="N",
+        help="changes/findings per tool response, clamped to 1-100 (default 20)",
+    )
     return parser
-
-
-def _error_entry(exc: ConfigError, path: Path) -> dict[str, Any]:
-    return {
-        "path": str(exc.path if exc.path is not None else path),
-        "key": exc.key,
-        "message": exc.message,
-    }
-
-
-def _load_documents(
-    paths: list[Path],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    seen: set[Path] = set()
-    documents: list[dict[str, Any]] = []
-    errors: list[dict[str, Any]] = []
-    for path in paths:
-        path = path.expanduser()
-        identity = path.resolve()
-        if identity in seen:
-            continue
-        seen.add(identity)
-        try:
-            documents.append(load_config(path))
-        except ConfigError as exc:
-            errors.append(_error_entry(exc, path))
-    return documents, errors
 
 
 def _print_human(document: dict[str, Any]) -> None:
@@ -234,7 +225,7 @@ def _print_human(document: dict[str, Any]) -> None:
 
 def _cmd_config(configs: list[Path] | None, as_json: bool) -> int:
     paths = configs if configs is not None else discover_configs()
-    documents, errors = _load_documents(paths)
+    documents, errors = load_documents(paths)
     public = [
         {**cfg, "servers": [public_server(server) for server in cfg["servers"]]}
         for cfg in documents
@@ -256,21 +247,8 @@ def _print_probe_table(results: list[dict[str, Any]]) -> None:
         )
 
 
-def _servers_from(
-    configs: list[Path] | None,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    paths = configs if configs is not None else discover_configs()
-    documents, errors = _load_documents(paths)
-    servers = [
-        {**server, "config_path": cfg["path"]}
-        for cfg in documents
-        for server in cfg["servers"]
-    ]
-    return servers, errors
-
-
 def _cmd_probe(args: argparse.Namespace) -> int:
-    servers, errors = _servers_from(args.configs)
+    servers, errors = servers_from(args.configs)
     for err in errors:
         print(f"{err['path']}: {err['message']}", file=sys.stderr)
     if args.only:
@@ -292,7 +270,7 @@ def _cmd_probe(args: argparse.Namespace) -> int:
 
 
 def _cmd_lock(args: argparse.Namespace) -> int:
-    servers, errors = _servers_from(args.configs)
+    servers, errors = servers_from(args.configs)
     for err in errors:
         print(f"{err['path']}: {err['message']}", file=sys.stderr)
     if errors:
@@ -318,7 +296,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     except (OSError, LockError) as exc:
         print(f"{args.lock}: {exc}", file=sys.stderr)
         return 2
-    servers, errors = _servers_from(args.configs)
+    servers, errors = servers_from(args.configs)
     for err in errors:
         print(f"{err['path']}: {err['message']}", file=sys.stderr)
     if errors:
@@ -361,7 +339,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
 
 
 def _cmd_doctor(args: argparse.Namespace) -> int:
-    servers, errors = _servers_from(args.configs)
+    servers, errors = servers_from(args.configs)
     for err in errors:
         print(f"{err['path']}: {err['message']}", file=sys.stderr)
     results = probe_all(servers, timeout=args.timeout, concurrency=args.concurrency)
@@ -383,6 +361,11 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     return 1 if doctor.fails(findings, strict=args.strict) else 0
 
 
+def _cmd_serve(args: argparse.Namespace) -> int:
+    server = Server(args.configs, timeout=args.timeout, max_items=args.max_items)
+    return run_stdio(server)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -396,6 +379,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_verify(args)
     if args.command == "doctor":
         return _cmd_doctor(args)
+    if args.command == "serve":
+        return _cmd_serve(args)
     parser.print_help()
     return 2
 

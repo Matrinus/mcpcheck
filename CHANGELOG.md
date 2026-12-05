@@ -6,6 +6,31 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+### Added
+
+- `mcpcheck serve` — mcpcheck is itself an MCP server over stdio (JSON-RPC 2.0,
+  one message per line, stdout carries protocol only) exposing exactly two
+  tools, `verify` and `doctor`. Requests are handled sequentially and a failed
+  tool does not stop the server.
+- Protocol versions `2024-11-05`, `2025-03-26` and `2025-06-18` are echoed when
+  requested; anything else answers `2025-06-18`. Unknown methods are `-32601`,
+  unparsable lines `-32700`, invalid params `-32602`.
+- Limits: `--max-items` (default 20, clamped 1–100) and a per-call `timeout`
+  (clamped 0.5–30 s); tool text is capped at 8192 bytes with
+  `"truncated": true` when lists are cut.
+- Tools accept only `config` paths (`.json`/`.toml`), `lock`, `fail_on`,
+  `security` and `timeout`; `command`, `args` and `env` are rejected, so nothing
+  from the client is executed, and env values never appear in a result.
+- `docs/mcp-server.md` with the protocol, tools, examples, limits and errors.
+- `server.json` for the MCP registry (`io.github.Matrinus/mcpcheck`).
+
+### Changed
+
+- Version 0.2.0; the README announces the server and carries the `mcp-name`
+  line used for PyPI ownership verification.
+
 ## [0.1.0] - 2026-12-05
 
 Published on PyPI as `mcpcheck-cli` (`mcpcheck` was rejected as too similar to the
@@ -47,5 +72,6 @@ existing `mcp-check`); the installed command is `mcpcheck`.
 - Startup time is measured once; variance is reported, not smoothed.
 - Linux and macOS only.
 
-[Unreleased]: https://github.com/Matrinus/mcpcheck/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Matrinus/mcpcheck/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Matrinus/mcpcheck/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Matrinus/mcpcheck/releases/tag/v0.1.0

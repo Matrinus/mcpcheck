@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tomllib
 from pathlib import Path
 
@@ -18,6 +19,20 @@ def _version() -> str:
 
 def test_pyproject_version_matches_package_version() -> None:
     assert _version() == mcpcheck.__version__
+
+
+def test_server_json_matches_the_package_version() -> None:
+    manifest = json.loads((ROOT / "server.json").read_text(encoding="utf-8"))
+    assert manifest["version"] == mcpcheck.__version__
+    assert manifest["name"] == "io.github.Matrinus/mcpcheck"
+    assert 0 < len(manifest["description"]) <= 100
+    [package] = manifest["packages"]
+    assert package == {
+        "registryType": "pypi",
+        "identifier": "mcpcheck-cli",
+        "version": mcpcheck.__version__,
+        "transport": {"type": "stdio"},
+    }
 
 
 def test_readme_and_changelog_announce_the_same_version() -> None:

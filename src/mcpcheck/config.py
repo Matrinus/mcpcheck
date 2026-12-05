@@ -181,3 +181,45 @@ def load_config(path: Path) -> dict[str, Any]:
         "format": detect_format(path, data),
         "servers": validate_config(data, path),
     }
+
+
+def error_entry(exc: ConfigError, path: Path) -> dict[str, Any]:
+    return {
+        "path": str(exc.path if exc.path is not None else path),
+        "key": exc.key,
+        "message": exc.message,
+    }
+
+
+def load_documents(
+    paths: list[Path],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load each config once (deduplicated by resolved path) and collect errors."""
+    seen: set[Path] = set()
+    documents: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+    for path in paths:
+        path = path.expanduser()
+        identity = path.resolve()
+        if identity in seen:
+            continue
+        seen.add(identity)
+        try:
+            documents.append(load_config(path))
+        except ConfigError as exc:
+            errors.append(error_entry(exc, path))
+    return documents, errors
+
+
+def servers_from(
+    configs: list[Path] | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """All servers with their config path; discovery when no config was given."""
+    paths = configs if configs is not None else discover_configs()
+    documents, errors = load_documents(paths)
+    servers = [
+        {**server, "config_path": cfg["path"]}
+        for cfg in documents
+        for server in cfg["servers"]
+    ]
+    return servers, errors

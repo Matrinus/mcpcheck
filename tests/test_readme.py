@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import mcpcheck
+
 ROOT = Path(__file__).resolve().parent.parent
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 DEMO = (ROOT / "docs" / "demo.txt").read_text(encoding="utf-8")
@@ -52,7 +54,7 @@ def test_sections_are_in_the_required_order() -> None:
 
 def test_title_status_and_three_badges() -> None:
     head = README.split("## Demo")[0]
-    assert "**Status: v0.1.0**" in head
+    assert f"**Status: v{mcpcheck.__version__}**" in head
     assert "workflows/ci.yml/badge.svg" in head
     assert "license-MIT-blue" in head
     assert "python-3.11" in head
