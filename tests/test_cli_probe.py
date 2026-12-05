@@ -129,3 +129,22 @@ def test_config_env_reaches_probe_but_stays_out_of_json(
     result = probe_server(server)
     assert result["status"] == "ok"
     assert "env" not in json.dumps(result)
+
+
+def test_probe_json_hides_internal_config_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = tmp_path / "mcp.json"
+    config.write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "fs": {"command": sys.executable, "args": [str(SERVERS / "ok.py")]}
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert main(["probe", "--config", str(config), "--json"]) == 0
+    document = json.loads(capsys.readouterr().out)
+    assert "config_path" not in document["servers"][0]

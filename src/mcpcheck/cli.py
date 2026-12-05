@@ -26,7 +26,7 @@ from mcpcheck.lockfile import (
     skipped_servers,
     summarize,
 )
-from mcpcheck.probe import probe_all
+from mcpcheck.probe import probe_all, public_result
 
 
 def _add_timeout(parser: argparse.ArgumentParser) -> None:
@@ -261,7 +261,11 @@ def _servers_from(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     paths = configs if configs is not None else discover_configs()
     documents, errors = _load_documents(paths)
-    servers = [server for cfg in documents for server in cfg["servers"]]
+    servers = [
+        {**server, "config_path": cfg["path"]}
+        for cfg in documents
+        for server in cfg["servers"]
+    ]
     return servers, errors
 
 
@@ -278,10 +282,11 @@ def _cmd_probe(args: argparse.Namespace) -> int:
         wanted = set(args.only)
         servers = [server for server in servers if server["name"] in wanted]
     results = probe_all(servers, timeout=args.timeout, concurrency=args.concurrency)
+    public = [public_result(result) for result in results]
     if args.as_json:
-        print(json.dumps({"schema": 1, "servers": results}, sort_keys=True, indent=2))
+        print(json.dumps({"schema": 1, "servers": public}, sort_keys=True, indent=2))
     else:
-        _print_probe_table(results)
+        _print_probe_table(public)
     failed = any(result["status"] in {"error", "timeout"} for result in results)
     return 1 if failed or errors else 0
 

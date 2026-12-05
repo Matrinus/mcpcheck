@@ -45,12 +45,14 @@ def _finding(
     server: str | None,
     tool: str | None,
     message: str,
+    path: str | None = None,
 ) -> dict[str, Any]:
     return {
         "id": doc_id,
         "severity": severity,
         "server": server,
         "tool": tool,
+        "path": path,
         "message": message,
         "hint": HINTS[doc_id],
     }
@@ -68,15 +70,15 @@ def _config_findings(errors: list[dict[str, Any]]) -> list[dict[str, Any]]:
         else:
             target = path
             detail = message
-        findings.append(_finding("DOC001", "error", target, None, detail))
+        findings.append(_finding("DOC001", "error", target, None, detail, path=path))
     return findings
 
 
 def _tool_collisions(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    owners: dict[str, set[str]] = {}
+    owners: dict[str, dict[str, str | None]] = {}
     for result in results:
         for tool in result["tools"]:
-            owners.setdefault(tool["name"], set()).add(result["name"])
+            owners.setdefault(tool["name"], {})[result["name"]] = result.get("config_path")
     findings = []
     for name in sorted(owners):
         servers = sorted(owners[name])
@@ -89,6 +91,7 @@ def _tool_collisions(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 servers[0],
                 name,
                 f"tool name used by {len(servers)} servers: {', '.join(servers)}",
+                path=owners[name][servers[0]],
             )
         )
     return findings
@@ -108,6 +111,7 @@ def _security_findings(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
                         server,
                         name,
                         f"tool name looks like it executes or writes: {name}",
+                        path=result.get("config_path"),
                     )
                 )
             description = tool.get("description") or ""
@@ -121,6 +125,7 @@ def _security_findings(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
                             server,
                             name,
                             f'description contains "{phrase}": {name}',
+                            path=result.get("config_path"),
                         )
                     )
                     break
@@ -142,7 +147,17 @@ def build_findings(
         status = result["status"]
         if status in {"error", "timeout"}:
             detail = result.get("error") or f"status {status}"
-            findings.append(_finding("DOC002", "error", name, None, detail))
+            findings.append(
+                _finding(
+                    "DOC002",
+                    "error",
+                    name,
+                    None,
+                    detail,
+                    path=result.get("config_path"),
+                )
+            )
+
         if result["startup_ms"] > slow_ms:
             findings.append(
                 _finding(
@@ -151,6 +166,7 @@ def build_findings(
                     name,
                     None,
                     f"startup took {result['startup_ms']} ms (limit {slow_ms} ms)",
+                    path=result.get("config_path"),
                 )
             )
         for tool_name in result["duplicate_tools"]:
@@ -161,6 +177,7 @@ def build_findings(
                     name,
                     tool_name,
                     f"tool name defined more than once in this server: {tool_name}",
+                    path=result.get("config_path"),
                 )
             )
         if len(result["tools"]) > TOOL_LIMIT:
@@ -171,6 +188,7 @@ def build_findings(
                     name,
                     None,
                     f"server exposes {len(result['tools'])} tools (limit {TOOL_LIMIT})",
+                    path=result.get("config_path"),
                 )
             )
         if transports.get(name) == "http":
@@ -181,6 +199,7 @@ def build_findings(
                     name,
                     None,
                     "HTTP transport is not supported until v0.2",
+                    path=result.get("config_path"),
                 )
             )
     findings.extend(_tool_collisions(results))
@@ -193,6 +212,7 @@ def build_findings(
             item["id"],
             item["server"] or "",
             item["tool"] or "",
+            item.get("path") or "",
         ),
     )
 
@@ -216,6 +236,8 @@ def format_findings(findings: list[dict[str, Any]]) -> list[str]:
         target = finding["server"] or "config"
         if finding["tool"] is not None:
             target = f"{target}.{finding['tool']}"
+        if finding.get("path"):
+            target = f"{target} ({finding['path']})"
         lines.append(
             f"{finding['severity']} {finding['id']} {target}: {finding['message']}"
         )

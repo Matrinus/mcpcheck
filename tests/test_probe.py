@@ -138,6 +138,7 @@ def test_ok_reports_two_tools_and_stable_hashes() -> None:
     assert result["duplicate_tools"] == []
     assert set(result) == {
         "name",
+        "config_path",
         "status",
         "startup_ms",
         "protocol_version",

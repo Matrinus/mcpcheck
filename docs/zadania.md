@@ -264,10 +264,13 @@ mcpcheck doctor [--config PATH ...] [--discover] [--security] [--strict]
 ```json
 {"schema":1,
  "findings":[{"id":"DOC003","severity":"warn","server":"fs","tool":"echo",
+              "path":"/Users/me/.cursor/mcp.json",
               "message":"tool name used by 2 servers: fs, other","hint":"..."}],
  "summary":{"error":0,"warn":1,"info":0}}
 ```
-`findings` posortowane po `(severity, id, server, tool)`; `hint` zawsze niepuste (co zrobić).
+`findings` posortowane po `(severity, id, server, tool, path)`; `hint` zawsze niepuste (co zrobić);
+`path` to plik konfiguracyjny, z którego pochodzi serwer — bez niego dwa serwery o tej samej nazwie
+w różnych plikach wyglądają identycznie.
 `severity` to wyłącznie `error|warn|info`.
 
 ### Reguły
@@ -309,11 +312,51 @@ konfigu jest cichy (żadnego false-positive); `--security` nie zmienia statusu w
 żaden finding nie ma pustego `hint`.
 
 
-## Z7 — README + design + demo
+## Z7 — README + docs/design.md + `demo.sh` + CHANGELOG
 
-**Zakres:** README wg docs/design.md (pitch, 20 s asciinema, install, quickstart, jak działa, ograniczenia, roadmap), docs/design.md, demo.sh generujący asciinema.
+### README — kolejność sekcji jest wiążąca
 
-**Akceptacja:** Każda komenda z README działa po `pipx install .`; README nie obiecuje HTTP/SSE; demo.sh kończy się kodem 0.
+1. Nazwa + jedno zdanie (co robi, dla kogo).
+2. Trzy badge: CI (`workflows/ci.yml`), License (MIT), Python (≥3.11).
+3. `Status: v0.1.0` — bez „in development”.
+4. **Demo**: blok z `docs/demo.txt` (prawdziwy transcript, nie wymyślony) + jedno zdanie, co widać.
+5. `Install`: `pipx install mcpcheck` oraz `pip install mcpcheck` (w kolejności).
+6. `Quickstart`: 5 komend, każda z jednozdaniowym opisem: `config`, `probe`, `lock`, `verify`, `doctor`.
+7. `What it does` — tabela komenda → co zwraca → kod wyjścia.
+8. `How it works` — handshake, hash schematu, brak `tools/call`, env nie trafia do JSON.
+9. `What it does not do` — stdio only, brak OAuth, heurystyki `--security` to nie audyt, Linux/macOS.
+10. `Exit codes` — tabela 0/1/2/3.
+11. `Roadmap` (v0.2–v0.4 z `docs/design.md`).
+12. `Contributing`, `License`.
+
+**Każdy blok kodu w README musi być wykonywalny** i musi wystąpić w `demo.sh` (test to sprawdza).
+
+### `demo.sh`
+
+- Używa **tylko** `tests/fixtures/`, tworzy tymczasowy katalog, nie dotyka `~/.cursor` ani sieci.
+- Wykonuje po kolei: `config`, `probe`, `lock`, `verify` (bez zmian), `verify` po podmianie schematu
+  (oczekiwany exit 1), `doctor`. Każdy krok wypisuje komendę i wynik.
+- Zapisuje transcript do `docs/demo.txt` (bez ANSI, `NO_COLOR=1`).
+- Exit 0 tylko gdy wszystkie kroki dały oczekiwany kod; inaczej exit 1 z nazwą kroku.
+- Nowy job CI `demo`: `bash demo.sh` na Ubuntu + macOS. `asciinema` opcjonalnie (`--cast`), brak
+  narzędzia nie może wywalić skryptu.
+
+### `docs/design.md` — dopisz decyzje, które już zapadły
+
+- env zostaje w pamięci, do JSON idzie tylko `env_keys` (sekrety nie trafiają do CI/logów);
+- `config_path` jest wewnętrzny (probe JSON go nie zawiera), doctor go pokazuje, bo bez tego
+  dwa serwery o tej samej nazwie w różnych plikach są nierozróżnialne;
+- lock bez timestampa — plik diffuje się tylko przy realnej zmianie;
+- `verify` nie porównuje serwerów, które nie odpowiedziały (exit 3) — połowiczny diff jest gorszy niż brak;
+- brak `tools/call` w całym kodzie: narzędzia tylko czytamy, nigdy nie wywołujemy.
+
+### `CHANGELOG.md`
+
+Keep a Changelog + SemVer; sekcja `[0.1.0]` z listą funkcji i znanymi ograniczeniami.
+
+**Akceptacja:** `bash demo.sh` na świeżym klonie → exit 0 i `docs/demo.txt` z realnym outputem;
+każda komenda z README występuje w `demo.sh` (test); `pipx install .` + `mcpcheck --help` pokazuje
+5 podkomend; README nie obiecuje HTTP/SSE/OAuth; CHANGELOG zgodny z faktycznym stanem.
 
 ## Z8 — Action + release
 

@@ -159,3 +159,20 @@ def test_json_output_is_identical_across_runs(
     assert main(["doctor", "--config", str(config), "--security", "--json"]) == 0
     second = capsys.readouterr().out
     assert first == second
+
+
+def test_same_server_name_in_two_configs_keeps_both_paths(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two files with a broken server called the same must not collapse into one finding."""
+    one = tmp_path / "one.json"
+    two = tmp_path / "two.json"
+    one.write_text(json.dumps({"mcpServers": {"bomb": _server("crash")}}), encoding="utf-8")
+    two.write_text(json.dumps({"mcpServers": {"bomb": _server("crash")}}), encoding="utf-8")
+    code = main(["doctor", "--config", str(one), "--config", str(two), "--json"])
+    document = json.loads(capsys.readouterr().out)
+    assert code == 1
+    paths = {
+        finding["path"] for finding in document["findings"] if finding["id"] == "DOC002"
+    }
+    assert paths == {str(one), str(two)}

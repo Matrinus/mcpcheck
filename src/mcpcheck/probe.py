@@ -37,9 +37,10 @@ def _tool_entry(tool: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _empty_result(name: str) -> dict[str, Any]:
+def _empty_result(name: str, config_path: str | None = None) -> dict[str, Any]:
     return {
         "name": name,
+        "config_path": config_path,
         "status": "error",
         "startup_ms": 0,
         "protocol_version": None,
@@ -94,7 +95,11 @@ def _resource_count(session: Session, timeout: float) -> int:
 
 def probe_server(server: dict[str, Any], timeout: float = 5.0) -> dict[str, Any]:
     name = server.get("name")
-    result = _empty_result(name if isinstance(name, str) else "")
+    config_path = server.get("config_path")
+    result = _empty_result(
+        name if isinstance(name, str) else "",
+        config_path if isinstance(config_path, str) else None,
+    )
     if server.get("transport") != "stdio":
         result["status"] = "unsupported"
         result["error"] = server.get("error")
@@ -135,6 +140,11 @@ def probe_server(server: dict[str, Any], timeout: float = 5.0) -> dict[str, Any]
     return result
 
 
+def public_result(result: dict[str, Any]) -> dict[str, Any]:
+    """Result without the internal config path (keeps the probe JSON schema stable)."""
+    return {key: value for key, value in result.items() if key != "config_path"}
+
+
 def probe_all(
     servers: list[dict[str, Any]], timeout: float = 5.0, concurrency: int = 4
 ) -> list[dict[str, Any]]:
@@ -149,7 +159,12 @@ def probe_all(
             except Exception as exc:  # noqa: BLE001 - one bad server must not sink the run
                 server = futures[future]
                 name = server.get("name")
-                failed = _empty_result(name if isinstance(name, str) else "")
+                failed = _empty_result(
+                    name if isinstance(name, str) else "",
+                    server.get("config_path")
+                    if isinstance(server.get("config_path"), str)
+                    else None,
+                )
                 failed["error"] = str(exc)
                 results.append(failed)
     return sorted(results, key=lambda item: item["name"])
