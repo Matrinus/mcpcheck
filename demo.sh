@@ -3,8 +3,9 @@
 # Every command shown in README.md appears here literally.
 #
 # Install (not run here — this checkout is used directly):
+#   pipx install git+https://github.com/Matrinus/mcpcheck
+#   pip install git+https://github.com/Matrinus/mcpcheck
 #   pipx install mcpcheck
-#   pip install mcpcheck
 #
 # Commands are displayed as `mcpcheck ...`. If the console script is not on
 # PATH, the checkout's module is run instead.

@@ -1,0 +1,40 @@
+name: Action
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  passes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run the action against a matching lockfile
+        id: verify
+        uses: ./
+        with:
+          config: tests/fixtures/action/cfg.json
+          lock: tests/fixtures/action/lock.json
+
+      - name: The action must have succeeded
+        run: test "${{ steps.verify.outcome }}" = "success"
+
+  fails-on-change:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run the action against a stale lockfile
+        id: verify
+        continue-on-error: true
+        uses: ./
+        with:
+          config: tests/fixtures/action/cfg.json
+          lock: tests/fixtures/action/lock-changed.json
+
+      - name: The action must have failed on the changed schema
+        if: steps.verify.outcome != 'failure'
+        run: |
+          echo "::error::action passed with a stale lockfile (outcome: ${{ steps.verify.outcome }})"
+          exit 1

@@ -4,6 +4,7 @@ Diagnose and lock your MCP setup: validate configs, probe servers over stdio, an
 diff tool schemas in CI so your agent does not silently gain or lose abilities.
 
 [![CI](https://github.com/Matrinus/mcpcheck/actions/workflows/ci.yml/badge.svg)](https://github.com/Matrinus/mcpcheck/actions/workflows/ci.yml)
+[![GitHub Action](https://img.shields.io/badge/GitHub%20Action-mcpcheck-blue?logo=githubactions&logoColor=white)](action.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
@@ -113,6 +114,25 @@ secrets stay out of logs and CI output.
 | 1    | config errors, unreachable servers, findings (with `--strict` also warns), or changes inside the policy |
 | 2    | usage error, unreadable or invalid config/lockfile                       |
 | 3    | a server did not respond during `lock`/`verify`, so nothing was compared  |
+
+## Use as a GitHub Action
+
+The composite action installs its own Python 3.12 and runs `mcpcheck verify`,
+failing the job on changes inside `fail-on` (`any` by default):
+
+```yaml
+- uses: actions/checkout@v4
+- uses: Matrinus/mcpcheck@v0.1.0
+  with:
+    config: .mcp.json
+    lock: mcp.lock.json
+    fail-on: any
+```
+
+Inputs: `config` (default `.mcp.json`), `lock` (default `mcp.lock.json`),
+`fail-on` (`any`, `added`, `removed` or `changed`) and `timeout` in seconds
+(default `5`). Pin the tag to the version of `mcpcheck` that wrote the lockfile;
+see [`action.yml`](action.yml) for the full definition.
 
 ## Roadmap
 

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "fixture": {
+      "command": "python",
+      "args": ["tests/fixtures/servers/ok.py"]
+    }
+  }
+}

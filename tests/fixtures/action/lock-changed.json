@@ -1,0 +1,19 @@
+{
+  "generated_by": "mcpcheck 0.1.0",
+  "lockfile_version": 1,
+  "servers": {
+    "fixture": {
+      "tools": {
+        "add": {
+          "description_sha256": "bfbfd9dc072bc0ec9c4c11b0b3e7b7a023d0e32680b6cd832556c9359e475e47",
+          "schema_sha256": "710001a478edca4fcc7ed6cf35253c1dc872c3bf5e691a091b35f3c4fde52779"
+        },
+        "echo": {
+          "description_sha256": "557bac91a885512825feaeb9fa8fdbb12bad3a03458733e71b2bfadb078a6dee",
+          "schema_sha256": "edd6bdc4e9d97ccd74b0a1ee7628bf40fea6cf89ef83f0b9e9b9e18954ab9648"
+        }
+      },
+      "transport": "stdio"
+    }
+  }
+}

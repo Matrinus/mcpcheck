@@ -29,6 +29,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `--security` heuristics (`DOC006`/`DOC007` only with the flag).
 - `demo.sh` and `docs/demo.txt`: an end-to-end demo on fixture servers, run in CI
   on Ubuntu and macOS alongside lint, type checks and tests.
+- GitHub Action (`action.yml`) that runs `mcpcheck verify` on a repository's
+  `mcp.lock.json`, with `config`, `lock`, `fail-on` and `timeout` inputs.
+- `release.yml`: a `v*` tag builds the sdist and wheel, checks them with `twine`
+  and creates a GitHub Release. PyPI publishing is wired for trusted publishing
+  but disabled until the publisher is registered (`TODO(pypi)`).
 
 ### Known limitations
 

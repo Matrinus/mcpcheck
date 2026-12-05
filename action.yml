@@ -1,0 +1,46 @@
+name: mcpcheck
+description: Verify that MCP tool schemas match mcp.lock.json
+author: Matrinus
+
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  config:
+    description: Path to the MCP config to probe
+    required: false
+    default: ".mcp.json"
+  lock:
+    description: Path to the lockfile to verify against
+    required: false
+    default: "mcp.lock.json"
+  fail-on:
+    description: Which changes fail the step (any, added, removed, changed)
+    required: false
+    default: "any"
+  timeout:
+    description: Per-request timeout in seconds
+    required: false
+    default: "5"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install mcpcheck
+      shell: bash
+      run: pip install "${{ github.action_path }}"
+
+    - name: Verify MCP tool schemas
+      shell: bash
+      run: >-
+        mcpcheck verify
+        --config "${{ inputs.config }}"
+        --lock "${{ inputs.lock }}"
+        --fail-on "${{ inputs.fail-on }}"
+        --timeout "${{ inputs.timeout }}"
