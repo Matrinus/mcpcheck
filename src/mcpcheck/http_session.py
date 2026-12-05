@@ -266,3 +266,205 @@ class HttpSession:
 
     def _fail(self, kind: str, detail: str) -> NoReturn:
         raise TransportError(kind, self._redact(detail))
+
+
+class SseSession(HttpSession):
+    """One MCP server speaking the deprecated HTTP+SSE transport.
+
+    The client opens a single GET stream, waits for the ``endpoint`` event and
+    then POSTs JSON-RPC messages to that endpoint. Responses arrive on the GET
+    stream as ``message`` events, matched by JSON-RPC id.
+    """
+
+    def __init__(self, url: str, headers: dict[str, str] | None = None) -> None:
+        super().__init__(url, headers)
+        self._endpoint: str | None = None
+        self._stream_conn: HTTPConnection | None = None
+        self._stream: HTTPResponse | None = None
+
+    def start(self, timeout: float = 5.0) -> dict[str, Any]:
+        if self._initialized:
+            raise TransportError("protocol", "session already started")
+        self._default_timeout = timeout
+        begun = time.monotonic()
+        self._open_stream(timeout)
+        while True:
+            event, data = self._next_event(timeout)
+            if event == "endpoint":
+                self._endpoint = urljoin(self.url, data.strip())
+                break
+            self.skipped_lines += 1
+        request_id = self._take_id()
+        self._post(
+            {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": PROTOCOL_VERSION,
+                    "capabilities": {},
+                    "clientInfo": {"name": "mcpcheck", "version": __version__},
+                },
+            },
+            timeout,
+        )
+        result = self._read_response(request_id, timeout, "initialize")
+        self.startup_ms = (time.monotonic() - begun) * 1000.0
+        info = result.get("serverInfo")
+        self.server_info = info if isinstance(info, dict) else {}
+        version = result.get("protocolVersion")
+        self.protocol_version = version if isinstance(version, str) else None
+        self._initialized = True
+        self._post({"jsonrpc": "2.0", "method": "notifications/initialized"}, timeout)
+        return self.server_info
+
+    def request(
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        if not self._initialized:
+            raise TransportError("protocol", "session not started")
+        request_id = self._take_id()
+        payload: dict[str, Any] = {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "method": method,
+        }
+        if params is not None:
+            payload["params"] = params
+        self._post(payload, timeout or self._default_timeout)
+        return self._read_response(request_id, timeout or self._default_timeout, method)
+
+    def close(self) -> None:
+        self._initialized = False
+        response, self._stream = self._stream, None
+        conn, self._stream_conn = self._stream_conn, None
+        if response is not None:
+            try:
+                response.close()
+            except OSError:
+                pass
+        if conn is not None:
+            try:
+                conn.close()
+            except OSError:
+                pass
+
+    def _open_stream(self, timeout: float) -> None:
+        conn = self._connection(self.url, timeout)
+        headers = dict(self.headers)
+        headers["Accept"] = "text/event-stream"
+        headers["User-Agent"] = f"mcpcheck/{__version__}"
+        try:
+            conn.request("GET", self._path(self.url), headers=headers)
+            response = conn.getresponse()
+        except TimeoutError as exc:
+            conn.close()
+            self._fail("timeout", f"timeout after {timeout:g}s: {exc}")
+        except OSError as exc:
+            conn.close()
+            self._fail("connect", self._redact(str(exc)))
+        if not 200 <= response.status < 300:
+            try:
+                self._http_failure(response.status, response)
+            finally:
+                response.close()
+                conn.close()
+        content_type = (response.getheader("Content-Type") or "").split(";")[0]
+        media_type = content_type.strip().lower()
+        if media_type != "text/event-stream":
+            response.close()
+            conn.close()
+            self._fail("protocol", f"unexpected content type: {content_type or '(none)'}")
+        self._stream_conn = conn
+        self._stream = response
+
+    def _next_event(self, timeout: float) -> tuple[str, str]:
+        """Read one complete SSE event; an empty line dispatches it."""
+        stream = self._stream
+        conn = self._stream_conn
+        if stream is None or conn is None:
+            self._fail("protocol", "event stream is not open")
+        deadline = time.monotonic() + timeout
+        event: str | None = None
+        data: list[str] = []
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                self._fail("timeout", "timeout waiting for event stream")
+            if conn.sock is not None:
+                try:
+                    conn.sock.settimeout(max(0.001, remaining))
+                except OSError:
+                    pass
+            try:
+                raw = stream.readline()
+            except TimeoutError:
+                self._fail("timeout", "timeout waiting for event stream")
+            except OSError as exc:
+                self._fail("connect", self._redact(str(exc)))
+            if not raw:
+                self._fail("protocol", "event stream closed")
+            line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+            if not line:
+                if event is None and not data:
+                    continue
+                return event or "message", "\n".join(data)
+            if line.startswith(":"):
+                continue
+            field, _, value = line.partition(":")
+            value = value.removeprefix(" ")
+            if field == "event":
+                event = value
+            elif field == "data":
+                data.append(value)
+
+    def _read_response(
+        self, request_id: int, timeout: float, waiting_for: str
+    ) -> dict[str, Any]:
+        while True:
+            event, data = self._next_event(timeout)
+            if event != "message":
+                self.skipped_lines += 1
+                continue
+            try:
+                message = json.loads(data)
+            except json.JSONDecodeError:
+                self.skipped_lines += 1
+                continue
+            if not isinstance(message, dict):
+                self.skipped_lines += 1
+                continue
+            if message.get("id") != request_id:
+                self.skipped_lines += 1
+                continue
+            return self._result(message, waiting_for)
+
+    def _post(self, payload: dict[str, Any], timeout: float) -> None:
+        endpoint = self._endpoint
+        if endpoint is None:
+            self._fail("protocol", "no endpoint event received")
+        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        headers = dict(self.headers)
+        headers["Content-Type"] = "application/json"
+        headers["Accept"] = "application/json"
+        headers["User-Agent"] = f"mcpcheck/{__version__}"
+        conn = self._connection(endpoint, timeout)
+        try:
+            conn.request("POST", self._path(endpoint), body=body, headers=headers)
+            response = conn.getresponse()
+        except TimeoutError as exc:
+            conn.close()
+            self._fail("timeout", f"timeout after {timeout:g}s: {exc}")
+        except OSError as exc:
+            conn.close()
+            self._fail("connect", self._redact(str(exc)))
+        try:
+            if not 200 <= response.status < 300:
+                self._http_failure(response.status, response)
+            response.read()
+        finally:
+            response.close()
+            conn.close()

@@ -7,7 +7,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
-from mcpcheck.http_session import HttpSession
+from mcpcheck.http_session import HttpSession, SseSession
 from mcpcheck.protocol import Session, TransportError
 
 PAGINATION_LIMIT = 50
@@ -109,7 +109,11 @@ def _session_for(server: dict[str, Any]) -> Session | HttpSession:
             raise TransportError("protocol", "no url")
         return HttpSession(url, headers if isinstance(headers, dict) else {})
     if transport == "sse":
-        raise TransportError("protocol", "legacy SSE transport is not supported yet")
+        url = server.get("url")
+        headers = server.get("headers")
+        if not isinstance(url, str) or not url:
+            raise TransportError("protocol", "no url")
+        return SseSession(url, headers if isinstance(headers, dict) else {})
     command = server.get("command")
     if not command:
         raise TransportError("protocol", "no command")

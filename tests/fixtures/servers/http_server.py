@@ -1,16 +1,24 @@
-"""Fixture MCP server over streamable HTTP, for tests only (127.0.0.1, port 0).
+"""Fixture MCP server over streamable HTTP and legacy SSE, for tests only.
 
-Endpoints are selected with the query string:
+Streamable endpoints are selected with the query string:
 `/mcp?mode=json|paged|session|fail401|fail500|badtype|slow|redirect`.
+
+Legacy SSE: `GET /sse?mode=legacy|auth|silent` streams an `endpoint` event that
+points at `/messages?session_id=...`; POSTing JSON-RPC there queues the response
+onto the same GET stream as an `event: message`.
 """
 
 import json
+import queue
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import count
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import SplitResult, parse_qs, urlsplit
 
 SESSION_ID = "fixture-session-1234"
+STREAM_LIFETIME = 10.0
 
 TOOLS = [
     {
@@ -42,6 +50,8 @@ OTHERS = [
     },
 ]
 
+_LEGACY_IDS = count(1)
+
 
 def _result(message: dict[str, Any], mode: str) -> dict[str, Any] | None:
     method = message.get("method")
@@ -63,14 +73,103 @@ def _result(message: dict[str, Any], mode: str) -> dict[str, Any] | None:
     return None
 
 
+class LegacyState:
+    """Per-server registry of open SSE streams keyed by session id."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._queues: dict[str, queue.Queue[str | None]] = {}
+
+    def new_session(self) -> str:
+        session_id = f"legacy-{next(_LEGACY_IDS)}"
+        with self._lock:
+            self._queues[session_id] = queue.Queue()
+        return session_id
+
+    def stream(self, session_id: str) -> queue.Queue[str | None] | None:
+        with self._lock:
+            return self._queues.get(session_id)
+
+    def drop(self, session_id: str) -> None:
+        with self._lock:
+            self._queues.pop(session_id, None)
+
+
+class LegacyHTTPServer(ThreadingHTTPServer):
+    def __init__(self, address: tuple[str, int], handler: type[BaseHTTPRequestHandler]):
+        super().__init__(address, handler)
+        self.legacy = LegacyState()
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+
+    @property
+    def legacy(self) -> LegacyState:
+        server = self.server
+        assert isinstance(server, LegacyHTTPServer)
+        return server.legacy
 
     def log_message(self, *args: object) -> None:
         pass
 
+    def do_GET(self) -> None:
+        parsed = urlsplit(self.path)
+        if parsed.path != "/sse":
+            self._send(404, b'{"error": "not found"}')
+            return
+        mode = parse_qs(parsed.query).get("mode", ["legacy"])[0]
+        if mode == "auth" and not self.headers.get("Authorization"):
+            self._send(401, b'{"error": "unauthorized"}')
+            return
+        session_id = self.legacy.new_session()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if mode == "silent":
+            self._stay_silent()
+            self.legacy.drop(session_id)
+            return
+        endpoint = f"/messages?session_id={session_id}&mode={mode}"
+        self.wfile.write(f"event: endpoint\ndata: {endpoint}\n\n".encode())
+        self.wfile.flush()
+        self._stream_events(session_id)
+
+    def _stay_silent(self) -> None:
+        for _ in range(100):
+            time.sleep(0.05)
+
+    def _stream_events(self, session_id: str) -> None:
+        events = self.legacy.stream(session_id)
+        if events is None:
+            return
+        deadline = time.monotonic() + STREAM_LIFETIME
+        try:
+            while time.monotonic() < deadline:
+                try:
+                    payload = events.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                if payload is None:
+                    break
+                frame = f"event: message\ndata: {payload}\n\n"
+                self.wfile.write(frame.encode("utf-8"))
+                self.wfile.flush()
+        except OSError:
+            pass
+        finally:
+            self.legacy.drop(session_id)
+
     def do_POST(self) -> None:
         parsed = urlsplit(self.path)
+        if parsed.path == "/messages":
+            self._handle_legacy_post(parsed)
+            return
+        self._handle_streamable_post(parsed)
+
+    def _handle_streamable_post(self, parsed: SplitResult) -> None:
         mode = parse_qs(parsed.query).get("mode", ["json"])[0]
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length)
@@ -99,17 +198,35 @@ class Handler(BaseHTTPRequestHandler):
         ):
             self._send(400, b'{"error": "missing session id"}')
             return
+        body = self._response_body(message, mode)
+        content_type = "text/plain" if mode == "badtype" else "application/json"
+        self._send(200, json.dumps(body).encode("utf-8"), content_type)
+
+    def _handle_legacy_post(self, parsed: SplitResult) -> None:
+        query = parse_qs(parsed.query)
+        session_id = query.get("session_id", [""])[0]
+        mode = query.get("mode", ["legacy"])[0]
+        if mode == "auth" and not self.headers.get("Authorization"):
+            self._send(401, b'{"error": "unauthorized"}')
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length)
+        message = json.loads(raw.decode("utf-8"))
+        if "id" in message:
+            events = self.legacy.stream(session_id)
+            if events is not None:
+                events.put(json.dumps(self._response_body(message, mode)))
+        self._send(202, b"")
+
+    def _response_body(self, message: dict[str, Any], mode: str) -> dict[str, Any]:
         result = _result(message, mode)
         if result is None:
-            body = {
+            return {
                 "jsonrpc": "2.0",
                 "id": message["id"],
                 "error": {"code": -32601, "message": "method not found"},
             }
-        else:
-            body = {"jsonrpc": "2.0", "id": message["id"], "result": result}
-        content_type = "text/plain" if mode == "badtype" else "application/json"
-        self._send(200, json.dumps(body).encode("utf-8"), content_type)
+        return {"jsonrpc": "2.0", "id": message["id"], "result": result}
 
     def _send(
         self, status: int, body: bytes, content_type: str = "application/json"
@@ -123,5 +240,5 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def create_server(port: int = 0) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+def create_server(port: int = 0) -> LegacyHTTPServer:
+    return LegacyHTTPServer(("127.0.0.1", port), Handler)

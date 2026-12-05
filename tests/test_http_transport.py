@@ -1,4 +1,4 @@
-"""Streamable HTTP transport in probe (Z10 part A table rows 1,3,4,5,6,7,8,9,12,14)."""
+"""HTTP transports in probe (Z10 table rows 1,3,4,5,6,7,8,9,10,12,14 plus SSE auth)."""
 
 from __future__ import annotations
 
@@ -48,6 +48,21 @@ def http_server(
     return {
         "name": name,
         "transport": "http",
+        "command": None,
+        "url": url,
+        "headers": values,
+        "header_keys": sorted(values),
+        "error": None,
+    }
+
+
+def sse_server(
+    name: str, url: str, headers: dict[str, str] | None = None
+) -> dict[str, Any]:
+    values = headers or {}
+    return {
+        "name": name,
+        "transport": "sse",
         "command": None,
         "url": url,
         "headers": values,
@@ -167,3 +182,36 @@ def test_row14_lock_and_verify_on_http_server(
         capsys.readouterr()
         assert main(["verify", "--config", str(config), "--lock", str(lock)]) == 0
         assert capsys.readouterr().out.strip() == "no changes"
+
+
+def test_row10_legacy_sse_lists_tools() -> None:
+    with serve() as base:
+        result = probe_server(sse_server("legacy", f"{base}/sse?mode=legacy"))
+    assert result["status"] == "ok"
+    assert result["error"] is None
+    assert result["transport"] == "sse"
+    assert result["server_info"] == {"name": "fixture-http", "version": "1.0.0"}
+    assert [tool["name"] for tool in result["tools"]] == ["echo", "add"]
+
+
+def test_sse_authorization_reaches_get_and_post() -> None:
+    headers = {"Authorization": "Bearer supersecret"}
+    with serve() as base:
+        url = f"{base}/sse?mode=auth"
+        without = probe_server(sse_server("legacy", url), timeout=2.0)
+        result = probe_server(sse_server("legacy", url, headers), timeout=2.0)
+    assert without["status"] == "error"
+    assert "401" in (without["error"] or "")
+    assert "supersecret" not in json.dumps(without)
+    assert result["status"] == "ok"
+    assert [tool["name"] for tool in result["tools"]] == ["echo", "add"]
+
+
+def test_sse_silent_server_times_out_fast() -> None:
+    started = time.monotonic()
+    with serve() as base:
+        result = probe_server(sse_server("legacy", f"{base}/sse?mode=silent"), timeout=0.5)
+    elapsed = time.monotonic() - started
+    assert result["status"] == "timeout"
+    assert (result["error"] or "").startswith("timeout:")
+    assert elapsed < 2.0

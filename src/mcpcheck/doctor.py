@@ -34,7 +34,8 @@ HINTS = {
     "DOC005": "Remove the duplicate definition so the server exposes each name once.",
     "DOC006": f"Disable this tool for untrusted models or scope what it can reach. {SECURITY_HINT}",
     "DOC007": f"Inspect the description and consider pinning the server version. {SECURITY_HINT}",
-    "DOC008": "Legacy SSE is not supported yet; prefer the streamable http transport.",
+    "DOC008": "Legacy SSE is deprecated; migrate the server to the streamable http "
+    "transport.",
     "DOC009": "Split the server or filter tools in the client to keep the context small.",
 }
 
@@ -198,7 +199,7 @@ def build_findings(
                     "info",
                     name,
                     None,
-                    "legacy SSE transport is not supported yet; use streamable http",
+                    "legacy SSE transport is deprecated; prefer streamable http",
                     path=result.get("config_path"),
                 )
             )
