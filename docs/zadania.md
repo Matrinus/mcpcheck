@@ -413,3 +413,79 @@ nieaktualny (sprawdź `continue-on-error` + `outcome`); wersja spójna w 3 miejs
 trusted publishera w ustawieniach projektu `mcpcheck` na pypi.org (repo `Matrinus/mcpcheck`,
 workflow `release.yml`, environment `pypi`). Do tego czasu tag nie może odpalać publish — workflow
 ma kończyć się na GitHub Release, a krok PyPI ma być zakomentowany z `TODO(pypi)`.
+
+## Z9 — `mcpcheck serve`: własny serwer MCP (stdio)
+
+Cel: agent może sam sprawdzić swoje środowisko, a projekt jest widoczny w rejestrze MCP.
+
+### Komenda i protokół
+
+`mcpcheck serve [--config PATH]... [--timeout S] [--max-items N]`
+
+- transport: stdio, JSON-RPC 2.0, **jedna linia = jedna wiadomość**, stdout wyłącznie protokół,
+  logi i błędy tylko na stderr (nigdy `print` do stdout).
+- wersja protokołu: jeśli klient poda jedną z `2024-11-05`, `2025-03-26`, `2025-06-18` → echo;
+  w innym wypadku `2025-06-18`.
+- metody: `initialize`, `notifications/initialized` (bez odpowiedzi), `ping`, `tools/list`, `tools/call`.
+- nieznana metoda → `-32601`; nieparsowalna linia → `-32700`; złe params → `-32602`.
+- żądania obsługiwane **sekwencyjnie** (jedno na raz); po błędzie narzędzia serwer żyje dalej.
+
+`initialize` result:
+
+```json
+{"protocolVersion":"2025-06-18",
+ "capabilities":{"tools":{"listChanged":false}},
+ "serverInfo":{"name":"mcpcheck","version":"<__version__>"}}
+```
+
+### Narzędzia — dokładnie dwa
+
+| name | input | wynik (text = JSON) | `isError` |
+|---|---|---|---|
+| `verify` | `config?: string[]`, `lock?: string`, `fail_on?: any\|added\|removed\|changed`, `timeout?: number` | `{"ok":bool,"summary":{"added":n,"removed":n,"changed":n,"unreachable":n},"changes":[…],"errors":[…],"truncated":bool}` | `not ok` |
+| `doctor` | `config?: string[]`, `security?: boolean` | `{"findings":[…],"summary":{"error":n,"warn":n,"info":n},"truncated":bool}` | `summary.error > 0` |
+
+`inputSchema`: `{"type":"object","properties":{…},"additionalProperties":false}`; brakujące
+`config` = discovery jak w CLI; brak `lock` = `mcp.lock.json` w cwd.
+
+### Limity i zakazy
+
+- `--max-items` (domyślnie 20, clamp 1–100) obcina `changes`/`findings`; przy obcięciu `truncated: true`.
+- `timeout` clamp 0,5–30 s; `--timeout` z CLI jest domyślny dla narzędzi.
+- tekst odpowiedzi ≤ 8192 B; po przekroczeniu obcinamy listy i ustawiamy `truncated: true`.
+- **żadnych** parametrów `command`/`args`/`env` — nic z wejścia nie jest wykonywane.
+- ścieżki z wejścia muszą mieć suffix `.json`/`.toml` i istnieć; inaczej `-32602`.
+- `env` nigdy nie trafia do wyniku (tylko `env_keys`), sekrety nie są logowane.
+
+### Testy (klient = własny `Session` z `protocol.py`, bez mocków)
+
+| # | przypadek | oczekiwanie |
+|---|---|---|
+| 1 | `initialize` | `serverInfo.name=="mcpcheck"`, `version==__version__` |
+| 2 | `ping` | `{}` |
+| 3 | `tools/list` | dokładnie `["doctor","verify"]`, każdy `inputSchema.type=="object"` |
+| 4 | `verify` z pasującym lockiem | `isError==false`, `ok==true` |
+| 5 | `verify` po zmianie schematu | `isError==true`, `summary.changed==1` |
+| 6 | `verify` z nieistniejącym configiem | `isError==true`, `errors` niepuste |
+| 7 | `doctor` + `security` na `evil.py` | `findings` zawierają `DOC006` |
+| 8 | nieznane narzędzie | błąd `-32602`, kolejny `ping` działa |
+| 9 | złe params (`config:123`) | błąd `-32602` |
+| 10 | EOF na stdin | exit 0 |
+| 11 | każda linia stdout parsuje się jako JSON; po `tools/call` zero procesów potomnych | OK |
+| 12 | `--max-items 1` przy 3 zmianach | `changes` ma 1 wpis, `truncated==true` |
+
+### Dokumentacja, rejestr, wersja
+
+- README: sekcja `Use it as an MCP server` z gotowym `.mcp.json`
+  (`{"mcpServers":{"mcpcheck":{"command":"mcpcheck","args":["serve"]}}}`).
+- README musi zawierać linię `mcp-name: io.github.Matrinus/mcpcheck` (komentarz HTML) — tego wymaga
+  weryfikacja własności pakietu PyPI przy publikacji w rejestrze MCP.
+- `server.json` wg schematu `2025-12-11`: `name` `io.github.Matrinus/mcpcheck`, `description` ≤100
+  znaków, `packages:[{registryType:"pypi",identifier:"mcpcheck-cli",version:"0.2.0",transport:{type:"stdio"}}]`.
+- `docs/mcp-server.md`: tabela narzędzi, przykłady wywołań, limity, obsługa błędów.
+- wersja `0.2.0` w `pyproject.toml`, `__init__.py`, `server.json`, CHANGELOG `[Unreleased]` → `[0.2.0]`.
+  **Nie twórz taga.**
+
+**Akceptacja:** 12 testów z tabeli zielonych; `mcpcheck serve` widoczny w `mcpcheck probe` jako serwer
+z dwoma narzędziami (wpis w testowym configu); stdout czysty; `server.json` parsuje się i przechodzi
+lokalną walidację schematu (jeśli `mcp-publisher` jest w PATH, użyj `mcp-publisher validate`).
