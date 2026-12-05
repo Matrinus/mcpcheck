@@ -69,3 +69,33 @@ jobs:
           path: dist
 
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  registry:
+    # No long-lived secret: mcp-publisher authenticates with a GitHub OIDC token,
+    # which only proves what this workflow already declares.
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that server.json matches the tag
+        run: |
+          python -c 'import json, os
+          version = json.load(open("server.json"))["version"]
+          tag = os.environ["GITHUB_REF_NAME"]
+          raise SystemExit(0 if tag == f"v{version}" else f"tag {tag} != v{version}")'
+
+      - name: Install mcp-publisher
+        run: |
+          curl -fsSL \
+            https://github.com/modelcontextprotocol/registry/releases/download/v1.8.21/mcp-publisher_linux_amd64.tar.gz \
+            | tar -xz mcp-publisher
+          ./mcp-publisher --version
+
+      - name: Publish to the MCP Registry
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
