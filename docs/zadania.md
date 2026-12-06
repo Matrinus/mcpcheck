@@ -700,3 +700,66 @@ README, sekcja `doctor`: trzy zdania w prozie + przykładowy wycięty fragment J
 CHANGELOG: wpis w `[Unreleased]`.
 
 **Akceptacja:** 10 wierszy zielonych; `make check`; `demo.sh` bez zmian; `--json` bez zmian.
+
+## Z13 — `policy.toml` dla `verify` i `doctor`
+
+Cel: zespół może świadomie zaakceptować znany szum, ale nie może po cichu wyłączyć realnych błędów.
+
+### Format
+
+TOML (stdlib `tomllib`, zero zależności), podawany jawnie: `--policy policy.toml`. Brak
+auto-discovery — plik musi być wskazany.
+
+```toml
+version = 1
+
+[verify]
+ignore_servers = ["hydra"]          # cały serwer
+ignore_tools = ["fs.delete_file"]   # konkretne narzędzie, format "server.tool"
+
+[doctor]
+ignore = ["DOC009@computer-use"]    # "ID" albo "ID@server"
+```
+
+Zasady walidacji (każde naruszenie → błąd policy, exit 2, nic na stdout):
+- nieznany klucz na dowolnym poziomie (literówka nie może osłabić bramki),
+- `version` musi być `1`,
+- listy muszą być listami stringów, `ignore_tools` musi zawierać kropkę,
+- **`error`-poziomowych findingów nie da się wyciszyć**: wpis `DOC00x@…`, który trafiłby w finding
+  o severity `error`, jest ignorowany, a narzędzie wypisuje na stderr jedną linię
+  `policy: DOC00x is an error and cannot be silenced`.
+
+### Zachowanie
+
+**`verify --policy`**: zmiany dotyczące `ignore_servers`/`ignore_tools` nie wpływają na exit code;
+podsumowanie tekstowe dostaje linię `N changes ignored by policy`, a `--json` pole
+`"ignored": <int>` na poziomie wyniku (0, gdy brak). Exit codes bez zmian.
+
+**`doctor --policy`**: wyciszone findings znikają z listy i z `summary`, `--json` dostaje
+`"ignored": <int>`. Exit code liczony z tego, co zostało.
+
+### Testy — `tests/test_policy.py`
+
+| # | przypadek | oczekiwanie |
+|---|---|---|
+| 1 | `verify`: zmiana w `ignore_tools` | exit 0, `ignored=1`, linia w podsumowaniu |
+| 2 | `verify`: zmiana w innym narzędziu | exit 1, `ignored=0` |
+| 3 | `verify`: `ignore_servers` wycisza cały serwer | exit 0 |
+| 4 | `doctor`: `DOC009@computer-use` | finding znika, `ignored=1` |
+| 5 | ten sam `id` na innym serwerze | finding zostaje |
+| 6 | próba wyciszenia `DOC002` | finding zostaje, exit 1, linia na stderr |
+| 7 | nieznany klucz | exit 2, pusty stdout |
+| 8 | `version = 2` | exit 2 |
+| 9 | zepsuty TOML | exit 2 |
+| 10 | brak pliku | exit 2 |
+| 11 | `ignore_tools` bez kropki | exit 2 |
+| 12 | bez `--policy` | zachowanie identyczne jak dziś (0 zmian w istniejących testach) |
+
+### Dokumentacja i wersja
+
+- README: sekcja `Policy` z blokiem `toml`, dwa zdania o tym, że błędów nie da się wyciszyć.
+- `docs/design.md`: decyzja „errors are not silenceable”.
+- CHANGELOG `[Unreleased]`, wersja `0.5.0` w `pyproject.toml`, `__init__.py`, `server.json`,
+  README `Status`. **Bez taga** — wydaje Hermes.
+
+**Akceptacja:** 12 wierszy zielonych; `make check`; `demo.sh` bez zmian; brak nowych zależności.
