@@ -9,7 +9,7 @@ diff tool schemas in CI so your agent does not silently gain or lose abilities.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
-**Status: v0.4.0**
+**Status: v0.5.0**
 
 <!-- mcp-name: io.github.Matrinus/mcpcheck -->
 
@@ -212,7 +212,7 @@ against the lockfile:
 ```yaml
 repos:
   - repo: https://github.com/Matrinus/mcpcheck
-    rev: v0.4.0
+    rev: v0.5.0
     hooks:
       - id: mcpcheck-verify
 ```
@@ -220,12 +220,32 @@ repos:
 The hook runs `mcpcheck verify --config .mcp.json --lock mcp.lock.json` in the
 repository root, so `mcp.lock.json` must be committed.
 
+## Policy
+
+Teams can accept known noise without muting real failures. Pass `--policy` to
+`verify` and `doctor`: listed changes and findings are counted as `ignored` in
+`--json`, dropped from the report, and do not affect the exit code.
+
+```toml
+version = 1
+
+[verify]
+ignore_servers = ["hydra"]          # whole server
+ignore_tools = ["fs.delete_file"]   # one tool, "server.tool"
+
+[doctor]
+ignore = ["DOC009@computer-use"]    # "ID" or "ID@server"
+```
+
+`error` findings such as an unreachable server (`DOC002`) cannot be silenced: the
+finding stays, the command keeps failing, and one line goes to stderr.
+
 ## Roadmap
 
 - **v0.3** — streamable HTTP and legacy SSE transports, pre-commit hook (done).
-- **v0.4** — SARIF export for code scanning (on `main`, unreleased), `--watch`, per-project
-  policy (`policy.yaml`).
-- **v0.5** — compare two machines: what one has that the other does not.
+- **v0.4** — SARIF export for code scanning (done), `--watch`.
+- **v0.5** — `policy.toml` for `verify`/`doctor` (done): accept known noise, errors stay fatal.
+- **v0.6** — compare two machines: what one has that the other does not.
 
 See [`docs/design.md`](docs/design.md) for the decisions behind v0.1.
 

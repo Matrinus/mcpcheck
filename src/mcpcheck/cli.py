@@ -26,6 +26,12 @@ from mcpcheck.lockfile import (
     skipped_servers,
     summarize,
 )
+from mcpcheck.policy import (
+    PolicyError,
+    filter_changes,
+    filter_findings,
+    load_policy,
+)
 from mcpcheck.probe import probe_all, public_result
 from mcpcheck.serve import Server, run_stdio
 
@@ -150,6 +156,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="which changes make the command fail (default any)",
     )
     verify.add_argument(
+        "--policy",
+        type=Path,
+        metavar="PATH",
+        help="policy.toml with changes the team accepts",
+    )
+    verify.add_argument(
         "--json", action="store_true", dest="as_json", help="machine-readable output"
     )
     _add_timeout(verify)
@@ -190,6 +202,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="servers probed in parallel (default 4)",
     )
     _add_timeout(doctor)
+    doctor.add_argument(
+        "--policy",
+        type=Path,
+        metavar="PATH",
+        help="policy.toml with findings the team accepts",
+    )
     doctor.add_argument(
         "--format",
         choices=("text", "sarif"),
@@ -294,6 +312,13 @@ def _cmd_lock(args: argparse.Namespace) -> int:
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
+    policy = None
+    if args.policy is not None:
+        try:
+            policy = load_policy(args.policy)
+        except PolicyError as exc:
+            print(f"policy: {exc}", file=sys.stderr)
+            return 2
     if not args.lock.is_file():
         print('run "mcpcheck lock" first', file=sys.stderr)
         return 2
@@ -327,9 +352,19 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         build_lock(results),
         skip=frozenset(skipped_servers(results)),
     )
+    ignored = 0
+    if policy is not None:
+        changes, ignored = filter_changes(changes, policy)
     summary = summarize(changes)
     if args.as_json:
-        output = {"schema": 1, "changes": changes, "summary": summary, "errors": []}
+        output: dict[str, Any] = {
+            "schema": 1,
+            "changes": changes,
+            "summary": summary,
+            "errors": [],
+        }
+        if policy is not None:
+            output["ignored"] = ignored
         print(json.dumps(output, sort_keys=True, indent=2))
     else:
         for line in format_changes(changes):
@@ -341,6 +376,8 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             )
         else:
             print("no changes")
+        if ignored:
+            print(f"{ignored} changes ignored by policy")
     return 1 if fails_policy(changes, args.fail_on) else 0
 
 
@@ -348,6 +385,13 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     if args.format == "sarif" and args.as_json:
         print("--format sarif and --json are mutually exclusive", file=sys.stderr)
         return 2
+    policy = None
+    if args.policy is not None:
+        try:
+            policy = load_policy(args.policy)
+        except PolicyError as exc:
+            print(f"policy: {exc}", file=sys.stderr)
+            return 2
     servers, errors = servers_from(args.configs)
     for err in errors:
         print(f"{err['path']}: {err['message']}", file=sys.stderr)
@@ -355,12 +399,23 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     findings = doctor.build_findings(
         servers, results, errors, security=args.security, slow_ms=args.slow_ms
     )
+    ignored = 0
+    if policy is not None:
+        findings, ignored, messages = filter_findings(findings, policy)
+        for message in messages:
+            print(message, file=sys.stderr)
     summary = doctor.summarize(findings)
     if args.format == "sarif":
         document = sarif.build_document(findings)
         print(json.dumps(document, sort_keys=True, indent=2))
     elif args.as_json:
-        output = {"schema": 1, "findings": findings, "summary": summary}
+        output: dict[str, Any] = {
+            "schema": 1,
+            "findings": findings,
+            "summary": summary,
+        }
+        if policy is not None:
+            output["ignored"] = ignored
         print(json.dumps(output, sort_keys=True, indent=2))
     elif findings:
         for line in doctor.format_findings(findings):

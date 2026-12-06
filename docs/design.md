@@ -45,6 +45,16 @@ changes only when a tool, its schema or its description changes.
 worse than no diff: it reports tools removed simply because a server timed out, and
 a red CI run points at the wrong thing. Nothing is compared, and the command says so.
 
+**Errors are not silenceable.** A `policy.toml` lets a team accept known drift and
+noise: `verify` changes and `doctor` `warn`/`info` findings listed there are
+counted as `ignored` and leave the exit code alone. `error` findings — an
+unreachable server, a broken config — are different: a policy entry that targets
+one is ignored, the finding stays, and the command prints
+`policy: DOC002 is an error and cannot be silenced` on stderr. The point of the
+gate is that a red build means something is broken, so the policy must not be able
+to turn that off. A typo in the policy is exit 2 rather than a silent no-op, for
+the same reason: a misspelled key must not weaken the gate.
+
 **No `tools/call` anywhere in the codebase.** Tools are read (`tools/list`), hashed
 and diffed; they are never invoked. That keeps the checker side-effect free and safe
 to run on every push, and it is the reason `mcpcheck` cannot tell whether a tool works.

@@ -6,6 +6,20 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-06
+
+### Added
+
+- `--policy policy.toml` for `verify` and `doctor`: accept known schema changes
+  (`ignore_servers`, `ignore_tools` as `"server.tool"`) and known findings
+  (`"ID"` or `"ID@server"`). Ignored items are dropped from the report and the
+  exit code and counted in a new `ignored` JSON field; the text summary gains
+  `N changes ignored by policy`. `error` findings cannot be silenced — the entry
+  is ignored, the finding stays and a line is printed on stderr.
+- `policy.toml` is validated with stdlib `tomllib`: unknown keys, a version other
+  than `1`, non-string lists, `ignore_tools` entries without a dot, a missing
+  file and broken TOML are exit 2 with nothing on stdout.
+
 ## [0.4.0] - 2026-12-06
 
 ### Added
@@ -106,6 +120,7 @@ existing `mcp-check`); the installed command is `mcpcheck`.
 - Startup time is measured once; variance is reported, not smoothed.
 - Linux and macOS only.
 
-[Unreleased]: https://github.com/Matrinus/mcpcheck/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Matrinus/mcpcheck/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Matrinus/mcpcheck/releases/tag/v0.5.0
 [0.2.0]: https://github.com/Matrinus/mcpcheck/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Matrinus/mcpcheck/releases/tag/v0.1.0
