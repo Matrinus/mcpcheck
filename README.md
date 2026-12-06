@@ -245,9 +245,10 @@ silenced something.
 ## Roadmap
 
 - **v0.3** — streamable HTTP and legacy SSE transports, pre-commit hook (done).
-- **v0.4** — SARIF export for code scanning (done), `--watch`.
+- **v0.4** — SARIF export for code scanning (done).
 - **v0.5** — `policy.toml` for `verify`/`doctor` (done): accept known noise, errors stay fatal.
-- **v0.6** — compare two machines: what one has that the other does not.
+- **v0.6** — `--watch`: re-check when the config changes.
+- **v0.7** — compare two machines: what one has that the other does not.
 
 See [`docs/design.md`](docs/design.md) for the decisions behind v0.1.
 
