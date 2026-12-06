@@ -9,7 +9,7 @@ diff tool schemas in CI so your agent does not silently gain or lose abilities.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
-**Status: v0.3.1**
+**Status: v0.4.0**
 
 <!-- mcp-name: io.github.Matrinus/mcpcheck -->
 
@@ -212,7 +212,7 @@ against the lockfile:
 ```yaml
 repos:
   - repo: https://github.com/Matrinus/mcpcheck
-    rev: v0.3.1
+    rev: v0.4.0
     hooks:
       - id: mcpcheck-verify
 ```
