@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from mcpcheck.doctor import HINTS
+
 POLICY_VERSION = 1
 _TOP_KEYS = {"version", "verify", "doctor"}
 _VERIFY_KEYS = {"ignore_servers", "ignore_tools"}
@@ -73,6 +75,11 @@ def parse_policy(text: str) -> Policy:
                 f'verify.ignore_tools entry must be "server.tool", got {entry!r}'
             )
     ignored = _string_list("doctor", "ignore", doctor.get("ignore", []))
+    for entry in ignored:
+        rule = entry.split("@", 1)[0]
+        if rule not in HINTS:
+            # A typo would silence nothing while looking like it did.
+            raise PolicyError(f"doctor.ignore names an unknown rule: {rule}")
     return Policy(
         ignore_servers=frozenset(servers),
         ignore_tools=frozenset(tools),

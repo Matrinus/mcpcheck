@@ -238,7 +238,9 @@ ignore = ["DOC009@computer-use"]    # "ID" or "ID@server"
 ```
 
 `error` findings such as an unreachable server (`DOC002`) cannot be silenced: the
-finding stays, the command keeps failing, and one line goes to stderr.
+finding stays, the command keeps failing, and one line goes to stderr. A rule id
+that does not exist is a policy error (exit 2), so a typo cannot look like it
+silenced something.
 
 ## Roadmap
 

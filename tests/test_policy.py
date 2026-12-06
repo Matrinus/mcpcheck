@@ -245,3 +245,11 @@ def test_verify_without_policy_is_unchanged(
     assert code == 1
     assert "ignored" not in document
     assert document["summary"] == {"added": 0, "removed": 0, "changed": 1}
+
+
+def test_unknown_rule_id_in_doctor_ignore_is_rejected(tmp_path: Path) -> None:
+    """Silently ignoring a typo would look like the noise was accepted."""
+    config = _write_config(tmp_path, {"bomb": _server("crash")})
+    policy = _write_policy(tmp_path, 'version = 1\n\n[doctor]\nignore = ["DOC999"]\n')
+    code = main(["doctor", "--config", str(config), "--policy", str(policy)])
+    assert code == 2
