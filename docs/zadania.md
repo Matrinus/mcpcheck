@@ -763,3 +763,52 @@ podsumowanie tekstowe dostaje linię `N changes ignored by policy`, a `--json` p
   README `Status`. **Bez taga** — wydaje Hermes.
 
 **Akceptacja:** 12 wierszy zielonych; `make check`; `demo.sh` bez zmian; brak nowych zależności.
+
+## Z14 — `verify --watch`
+
+Cel: przy edycji `.mcp.json` widać dryf od razu, bez ręcznego wywoływania `verify`.
+
+### CLI
+
+`mcpcheck verify --watch [--interval SEK] [--runs N]`
+
+- `--interval` domyślnie `1.0`, minimum `0.05`, inaczej błąd argumentów (exit 2).
+- `--runs N` — wykonaj N przebiegów i zakończ (do testów i do CI). `N < 1` → exit 2.
+  Bez `--runs` pętla trwa do przerwania.
+- `--watch` razem z `--json` → exit 2 (strumień wielu dokumentów JSON nie ma sensu).
+- Każdy przebieg poprzedzony jedną linią `[HH:MM:SS] verifying ...` (zegar lokalny, `flush=True`).
+- Wynik przebiegu: ten sam tekst co dziś (`no changes`, `~ fs.echo`, podsumowanie).
+
+### Zachowanie pętli
+
+- Obserwowane pliki: config i lockfile. Zmiana = inny `(mtime_ns, size)` któregokolwiek.
+- Pierwszy przebieg natychmiast po starcie, kolejne dopiero po zmianie pliku (bez zmian = brak
+  przebiegu, żadnego odpytywania).
+- Zniknięcie configu → jedna linia `config disappeared: <ścieżka>`, pętla czeka dalej.
+- Zmiana lockfile też uruchamia przebieg (ktoś podmienił lock w edytorze).
+- `Ctrl-C` (SIGINT) → wyjście kodem **0**, bez tracebacka. Inne błędy pętli → exit 2.
+- Bez `--watch` zachowanie `verify` bit w bit jak dziś.
+
+### Testy — `tests/test_watch.py`
+
+| # | przypadek | oczekiwanie |
+|---|---|---|
+| 1 | `--runs 1` | jeden przebieg, exit 0 |
+| 2 | `--runs 2`, po pierwszym przebiegu zmiana schematu | dwa przebiegi, drugi pokazuje `~ fs.echo` |
+| 3 | `--runs 2`, zmiana lockfile | drugi przebieg wykonany |
+| 4 | config usunięty i odtworzony | linia `config disappeared`, potem przebieg |
+| 5 | `--runs 0` | exit 2 |
+| 6 | `--interval 0.01` | exit 2 |
+| 7 | `--watch --json` | exit 2, pusty stdout |
+| 8 | SIGINT do procesu w pętli | exit 0, bez tracebacka |
+
+Testy 2–4 sterują plikami z wątku testu; używaj `--interval 0.05` i timeoutu ≥ 5 s na przebieg,
+żeby nie były flaky. Test 8 uruchamia CLI jako podproces i wysyła `SIGINT`.
+
+### Dokumentacja
+
+README, sekcja `verify`: dwa zdania o `--watch` i `--runs`. CHANGELOG `[Unreleased]`.
+Wersja `0.6.0` w `pyproject.toml`, `__init__.py`, `server.json`, README `Status`. **Bez taga.**
+
+**Akceptacja:** 8 wierszy zielonych; `make check`; `demo.sh` bez zmian; trzy kolejne uruchomienia
+całego zestawu testów zielone (żadnego flaka).
