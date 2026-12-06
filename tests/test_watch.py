@@ -270,3 +270,11 @@ def test_sigint_exits_zero_without_traceback(tmp_path: Path) -> None:
         run.proc.send_signal(signal.SIGINT)
         assert run.finish() == 0
     assert not any("Traceback" in line for line in run.stderr_lines)
+
+
+def test_runs_without_watch_is_rejected(tmp_path: Path) -> None:
+    """`--runs` only means something inside the watch loop."""
+    config = _write_config(tmp_path / "mcp.json", {"fs": _server("ok")})
+    lock = _make_lock(config, tmp_path / "mcp.lock.json")
+    code = main(["verify", "--config", str(config), "--lock", str(lock), "--runs", "2"])
+    assert code == 2

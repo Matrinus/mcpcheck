@@ -92,7 +92,8 @@ runs: no timestamps, sorted keys. The only exception is `startup_ms` in
 
 Run `verify` once, or with `--watch` let it re-verify every time the config or the lockfile
 changes (polled every `--interval` seconds, default 1). `--runs N` stops after N passes, which is
-what tests and CI use.
+what tests and CI use; `--runs` needs `--watch`. In watch mode the exit code is the one from the
+last pass, and Ctrl-C exits 0.
 
 ### doctor
 
@@ -113,7 +114,7 @@ exit codes stay the same as for text output.
       "tool": {
         "driver": {
           "name": "mcpcheck",
-          "version": "0.3.1",
+          "version": "<mcpcheck version>",
           "informationUri": "https://github.com/Matrinus/mcpcheck",
           "rules": [
             {

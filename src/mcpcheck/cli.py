@@ -396,6 +396,9 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     if args.interval < WATCH_MIN_INTERVAL:
         print(f"--interval must be at least {WATCH_MIN_INTERVAL}", file=sys.stderr)
         return 2
+    if args.runs is not None and not args.watch:
+        print("--runs requires --watch", file=sys.stderr)
+        return 2
     if args.runs is not None and args.runs < 1:
         print("--runs must be at least 1", file=sys.stderr)
         return 2
