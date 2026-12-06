@@ -9,7 +9,7 @@ diff tool schemas in CI so your agent does not silently gain or lose abilities.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
-**Status: v0.5.0**
+**Status: v0.6.0**
 
 <!-- mcp-name: io.github.Matrinus/mcpcheck -->
 
@@ -87,6 +87,12 @@ mcpcheck doctor --config mcp.json --security     # aggregate findings and securi
 runs: no timestamps, sorted keys. The only exception is `startup_ms` in
 `probe`, which measures real process startup; `serve` speaks JSON-RPC instead of
 `--json`.
+
+### verify
+
+Run `verify` once, or with `--watch` let it re-verify every time the config or the lockfile
+changes (polled every `--interval` seconds, default 1). `--runs N` stops after N passes, which is
+what tests and CI use.
 
 ### doctor
 
@@ -212,7 +218,7 @@ against the lockfile:
 ```yaml
 repos:
   - repo: https://github.com/Matrinus/mcpcheck
-    rev: v0.5.0
+    rev: v0.6.0
     hooks:
       - id: mcpcheck-verify
 ```

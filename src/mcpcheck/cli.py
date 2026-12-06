@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,8 @@ from mcpcheck.policy import (
 )
 from mcpcheck.probe import probe_all, public_result
 from mcpcheck.serve import Server, run_stdio
+
+WATCH_MIN_INTERVAL = 0.05
 
 
 def _add_timeout(parser: argparse.ArgumentParser) -> None:
@@ -160,6 +163,25 @@ def _build_parser() -> argparse.ArgumentParser:
         type=Path,
         metavar="PATH",
         help="policy.toml with changes the team accepts",
+    )
+    verify.add_argument(
+        "--watch",
+        action="store_true",
+        help="re-verify whenever the config or the lockfile changes",
+    )
+    verify.add_argument(
+        "--interval",
+        type=float,
+        default=1.0,
+        metavar="SECONDS",
+        help=f"watch poll interval (default 1.0, minimum {WATCH_MIN_INTERVAL})",
+    )
+    verify.add_argument(
+        "--runs",
+        type=int,
+        default=None,
+        metavar="N",
+        help="with --watch, verify N times and exit",
     )
     verify.add_argument(
         "--json", action="store_true", dest="as_json", help="machine-readable output"
@@ -311,7 +333,78 @@ def _cmd_lock(args: argparse.Namespace) -> int:
     return 0
 
 
+def _signature(path: Path) -> tuple[int, int] | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return (stat.st_mtime_ns, stat.st_size)
+
+
+def _watch_poll(
+    watched: list[Path],
+    signatures: dict[Path, tuple[int, int] | None],
+    configs: list[Path],
+    interval: float,
+) -> bool:
+    """Sleep once and report whether any watched file changed; update signatures."""
+    time.sleep(interval)
+    changed = False
+    for path in watched:
+        signature = _signature(path)
+        previous = signatures[path]
+        if signature == previous:
+            continue
+        signatures[path] = signature
+        if signature is None:
+            # A missing file is not something to verify; wait for it to come back.
+            if previous is not None and path in configs:
+                print(f"config disappeared: {path}", flush=True)
+            continue
+        changed = True
+    return changed
+
+
+def _watch(args: argparse.Namespace) -> int:
+    configs = [
+        path.expanduser()
+        for path in (args.configs if args.configs is not None else discover_configs())
+    ]
+    locked = args.lock.expanduser()
+    watched = list(dict.fromkeys([*configs, locked]))
+    signatures = {path: _signature(path) for path in watched}
+    remaining = args.runs
+    try:
+        while True:
+            print(f"[{time.strftime('%H:%M:%S')}] verifying ...", flush=True)
+            code = _verify_once(args)
+            sys.stdout.flush()
+            if remaining is not None:
+                remaining -= 1
+                if remaining <= 0:
+                    return code
+            while not _watch_poll(watched, signatures, configs, args.interval):
+                pass
+    except KeyboardInterrupt:
+        return 0
+
+
 def _cmd_verify(args: argparse.Namespace) -> int:
+    if args.watch and args.as_json:
+        print("--watch and --json are mutually exclusive", file=sys.stderr)
+        return 2
+    if args.interval < WATCH_MIN_INTERVAL:
+        print(f"--interval must be at least {WATCH_MIN_INTERVAL}", file=sys.stderr)
+        return 2
+    if args.runs is not None and args.runs < 1:
+        print("--runs must be at least 1", file=sys.stderr)
+        return 2
+    if not args.watch:
+        return _verify_once(args)
+    return _watch(args)
+
+
+def _verify_once(args: argparse.Namespace) -> int:
     policy = None
     if args.policy is not None:
         try:

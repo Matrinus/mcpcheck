@@ -6,6 +6,15 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-06
+
+### Added
+
+- `mcpcheck verify --watch` re-runs the check whenever the config or the lockfile changes
+  (`--interval`, default 1 s, minimum 0.05); `--runs N` exits after N passes. Each pass is
+  announced with `[HH:MM:SS] verifying ...`, a missing config prints one
+  `config disappeared: <path>` line and is watched for its return, and Ctrl-C exits 0.
+
 ## [0.5.0] - 2026-12-06
 
 ### Added
@@ -120,7 +129,8 @@ existing `mcp-check`); the installed command is `mcpcheck`.
 - Startup time is measured once; variance is reported, not smoothed.
 - Linux and macOS only.
 
-[Unreleased]: https://github.com/Matrinus/mcpcheck/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Matrinus/mcpcheck/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Matrinus/mcpcheck/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Matrinus/mcpcheck/releases/tag/v0.5.0
 [0.2.0]: https://github.com/Matrinus/mcpcheck/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Matrinus/mcpcheck/releases/tag/v0.1.0
