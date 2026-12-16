@@ -3,11 +3,17 @@ on:
   push:
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint-and-test:
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Linux only: macOS runners on a private repo cost 10x minutes and queued
+        # until cancelled, turning pushes red. macOS is covered by local make check.
+        os: [ubuntu-latest]
         python-version: ["3.11", "3.12", "3.13"]
     runs-on: ${{ matrix.os }}
     steps:
@@ -23,7 +29,9 @@ jobs:
   demo:
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Linux only: macOS runners on a private repo cost 10x minutes and queued
+        # until cancelled, turning pushes red. macOS is covered by local make check.
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

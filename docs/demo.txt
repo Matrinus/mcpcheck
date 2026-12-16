@@ -7,8 +7,8 @@ mcp.json (claude)
 
 $ mcpcheck probe --config mcp.json
 name                 status        startup  tools
-fs                   ok               11ms      2
-risky                ok               11ms      1
+fs                   ok               13ms      2
+risky                ok               13ms      1
 
 $ mcpcheck lock --config mcp.json -o mcp.lock.json
 wrote mcp.lock.json
