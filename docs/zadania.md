@@ -812,3 +812,68 @@ Wersja `0.6.0` w `pyproject.toml`, `__init__.py`, `server.json`, README `Status`
 
 **Akceptacja:** 8 wierszy zielonych; `make check`; `demo.sh` bez zmian; trzy kolejne uruchomienia
 całego zestawu testów zielone (żadnego flaka).
+
+## Z15 — `compare`: dwa lockfile z dwóch maszyn
+
+**Cel v0.7:** `mcpcheck compare LEFT.lock.json RIGHT.lock.json` — co jest w prawej, czego nie ma w lewej (i odwrotnie).
+Zero nowych zależności, zero I/O w logice (używa `parse_lock`, `diff_locks`, `summarize`, `format_changes`).
+
+### CLI (`src/mcpcheck/cli.py`)
+
+- subkomenda `compare`, dwa pozycyjne argumenty `left`, `right` (`type=Path`), `--json` (`dest="as_json"`).
+- Odczyt: `parse_lock(path.read_text(encoding="utf-8"))`; brak pliku / `OSError` / `LockError` →
+  `print(f"{path}: {exc}", file=sys.stderr)`, **exit 2**, stdout puste.
+- Zmiany: `changes = diff_locks(left, right)` — orientacja „od lewej do prawej": `+` = jest tylko w prawej
+  (`server_added`/`added`), `-` = tylko w lewej (`server_removed`/`removed`), `~` = inne `schema_sha256` lub
+  `description_sha256`. `summary = summarize(changes)`.
+- Tekst: `format_changes(changes)` linia po linii; jeśli zmiany: `f"{a} added, {r} removed, {c} changed"`;
+  jeśli brak: `no changes`. **Exit 0** bez zmian, **exit 1** ze zmianami.
+- `--json`: `json.dumps(output, sort_keys=True, indent=2)` gdzie
+  `output = {"schema": 1, "changes": changes, "summary": summary, "left": str(args.left), "right": str(args.right)}`.
+  Exit jak wyżej.
+- `--help`/usage normalnie przez argparse; `mcpcheck compare` bez argumentów → exit 2 (argparse).
+
+### README + demo (bez tego testy README padną)
+
+- Tabela *What it does*: nowy wiersz `compare` | `what differs between two lockfiles (left → right)` | `0, 1, 2`.
+- *Quickstart* i *Demo*: dodaj krok `mcpcheck compare mcp.lock.json mcp-v2.lock.json` (patrz demo) i odpowiednio
+  zaktualizuj transkrypt w README (musi być **bajt w bajt** równy `docs/demo.txt`).
+- `demo.sh`: po `verify-changed` dodaj
+  `run_step lock-v2 0 "mcpcheck lock --config mcp-v2.json -o mcp-v2.lock.json" ...` oraz
+  `run_step compare 1 "mcpcheck compare mcp.lock.json mcp-v2.lock.json" ...` (exit 1 bo jest zmiana).
+  Zaktualizuj końcowy `say "all N steps behaved as expected"`.
+- Podsekcja `### compare` w README (3–4 zdania): orientacja left→right, co znaczą `+ - ~`, exit codes.
+
+### Wersja 0.7.0 (bez taga!)
+
+`pyproject.toml`, `src/mcpcheck/__init__.py`, `server.json` (dwa miejsca), `README.md` (`**Status: v0.7.0**`,
+przykład pre-commit `rev: v0.7.0`), roadmap: `**v0.7** — compare two machines (done).`
+`CHANGELOG.md`: nowa sekcja `## [0.7.0] - 2026-12-16` z `### Added` (2–4 punkty, prawdziwe).
+**NIE twórz taga, NIE publikuj.**
+
+### Testy
+
+`tests/test_compare.py` (10 przypadków, locki budowane w tmp z JSON, bez sieci i bez serwerów):
+
+| # | przypadek | oczekiwanie |
+|---|---|---|
+| 1 | identyczne locki (ten sam plik dwa razy) | `no changes`, exit 0 |
+| 2 | narzędzie tylko w prawej | `+ srv.tool`, `1 added, 0 removed, 0 changed`, exit 1 |
+| 3 | narzędzie tylko w lewej | `- srv.tool`, `0 added, 1 removed, 0 changed`, exit 1 |
+| 4 | inne `schema_sha256` | `~ srv.tool`, `0 added, 0 removed, 1 changed` |
+| 5 | tylko inne `description_sha256` | `~ srv.tool` |
+| 6 | serwer dodany w prawej / usunięty z prawej | `+ srv` → added=1; `- srv` → removed=1 |
+| 7 | `--json` ze zmianą | `schema==1`, `changes` z `kind/server/tool`, `summary`, `left`,`right`; exit 1; stdout to tylko JSON |
+| 8 | `--json` bez zmian | `changes==[]`, `summary` zera, exit 0 |
+| 9 | brak lewego pliku; niepoprawny JSON; `lockfile_version: 2` | exit 2, stdout puste, stderr z nazwą pliku |
+| 10 | dwa uruchomienia `--json` | identyczne bajt w bajt |
+
+`tests/test_readme.py`: rozszerz test „wszystkie subkomendy w demo.sh" o `compare` (i zmień nazwę jeśli zawiera
+„five"); dodaj `compare` do testów komend z README, jeśli lista jest tam jawna.
+
+**Czego NIE robić:** nie zmieniaj `lockfile.py`, `probe.py`, `doctor.py`, `policy.py`, `sarif.py`, `serve.py`;
+nie ruszaj `demo.txt` ręcznie (ma wyjść z `bash demo.sh`); nie twórz taga; nie publikuj; nie zmieniaj wersji
+`lockfile_version`.
+
+**Akceptacja:** `make check PY=.venv/bin/python` zielone (247 + 10 nowych, ruff, pyright 0, coverage bez spadku),
+`bash demo.sh` exit 0 i README = demo.txt, commit + push, wpis w `PROGRESS.md`.
