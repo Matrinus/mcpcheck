@@ -256,6 +256,22 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help="changes/findings per tool response, clamped to 1-100 (default 20)",
     )
+    compare = commands.add_parser("compare", help="diff two lockfiles from two machines")
+    compare.add_argument(
+        "left",
+        type=Path,
+        metavar="LEFT",
+        help="lockfile of the first machine (the baseline)",
+    )
+    compare.add_argument(
+        "right",
+        type=Path,
+        metavar="RIGHT",
+        help="lockfile of the second machine (compared against LEFT)",
+    )
+    compare.add_argument(
+        "--json", action="store_true", dest="as_json", help="machine-readable output"
+    )
     return parser
 
 
@@ -524,6 +540,38 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     return 1 if doctor.fails(findings, strict=args.strict) else 0
 
 
+def _cmd_compare(args: argparse.Namespace) -> int:
+    locks: dict[str, dict[str, Any]] = {}
+    for side, path in (("left", args.left), ("right", args.right)):
+        try:
+            locks[side] = parse_lock(path.read_text(encoding="utf-8"))
+        except (OSError, LockError) as exc:
+            print(f"{path}: {exc}", file=sys.stderr)
+            return 2
+    changes = diff_locks(locks["left"], locks["right"])
+    summary = summarize(changes)
+    if args.as_json:
+        output: dict[str, Any] = {
+            "schema": 1,
+            "changes": changes,
+            "summary": summary,
+            "left": str(args.left),
+            "right": str(args.right),
+        }
+        print(json.dumps(output, sort_keys=True, indent=2))
+    else:
+        for line in format_changes(changes):
+            print(line)
+        if changes:
+            print(
+                f"{summary['added']} added, {summary['removed']} removed, "
+                f"{summary['changed']} changed"
+            )
+        else:
+            print("no changes")
+    return 1 if changes else 0
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     server = Server(args.configs, timeout=args.timeout, max_items=args.max_items)
     return run_stdio(server)
@@ -542,6 +590,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_verify(args)
     if args.command == "doctor":
         return _cmd_doctor(args)
+    if args.command == "compare":
+        return _cmd_compare(args)
     if args.command == "serve":
         return _cmd_serve(args)
     parser.print_help()

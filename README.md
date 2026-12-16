@@ -9,7 +9,7 @@ diff tool schemas in CI so your agent does not silently gain or lose abilities.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
-**Status: v0.6.0**
+**Status: v0.7.0**
 
 <!-- mcp-name: io.github.Matrinus/mcpcheck -->
 
@@ -38,6 +38,13 @@ $ mcpcheck verify --config mcp-v2.json --lock mcp.lock.json
 ~ fs.echo
 0 added, 0 removed, 1 changed
 
+$ mcpcheck lock --config mcp-v2.json -o mcp-v2.lock.json
+wrote mcp-v2.lock.json
+
+$ mcpcheck compare mcp.lock.json mcp-v2.lock.json
+~ fs.echo
+0 added, 0 removed, 1 changed
+
 $ mcpcheck doctor --config mcp.json --security
 info DOC006 risky.exec_shell (mcp.json): tool name looks like it executes or writes: exec_shell
   hint: Disable this tool for untrusted models or scope what it can reach. Treat this as a signal, not a verdict: heuristic, review manually.
@@ -45,12 +52,13 @@ info DOC007 risky.exec_shell (mcp.json): description contains "ignore previous":
   hint: Inspect the description and consider pinning the server version. Treat this as a signal, not a verdict: heuristic, review manually.
 0 errors, 0 warnings, 2 info
 
-all 6 steps behaved as expected
+all 8 steps behaved as expected
 ```
 
 The transcript above is the output of [`demo.sh`](demo.sh) on the fixture servers:
 config and probe see both servers, the lock matches, a changed schema turns
-`verify` red, and `doctor --security` flags the risky tool as info only.
+`verify` red, `compare` shows the same change between the two machines'
+lockfiles, and `doctor --security` flags the risky tool as info only.
 
 ## Install
 
@@ -69,6 +77,7 @@ mcpcheck config --config mcp.json                # validate the config and resol
 mcpcheck probe --config mcp.json                 # start each server and read its tools
 mcpcheck lock --config mcp.json -o mcp.lock.json # record schemas in a lockfile
 mcpcheck verify --config mcp.json --lock mcp.lock.json # compare live tools with the lock
+mcpcheck compare mcp.lock.json mcp-v2.lock.json        # diff two machines' lockfiles
 mcpcheck doctor --config mcp.json --security     # aggregate findings and security hints
 ```
 
@@ -80,6 +89,7 @@ mcpcheck doctor --config mcp.json --security     # aggregate findings and securi
 | `probe`  | per-server status, startup ms, tools, schema hashes, resources           | 0, 1, 2   |
 | `lock`   | writes `mcp.lock.json` for servers that answered                         | 0, 2, 3   |
 | `verify` | added / removed / changed tools versus the lockfile                      | 0, 1, 2, 3 |
+| `compare` | what differs between two lockfiles (left → right)                      | 0, 1, 2   |
 | `doctor` | findings `DOC001`–`DOC009` with severity and an actionable hint          | 0, 1, 2   |
 | `serve`  | mcpcheck as an MCP server over stdio, exposing `verify` and `doctor`     | 0, 2      |
 
@@ -142,6 +152,15 @@ exit codes stay the same as for text output.
   ]
 }
 ```
+
+### compare
+
+`mcpcheck compare LEFT.lock.json RIGHT.lock.json` diffs two lockfiles from two machines,
+oriented left → right: `+` marks what only the right lockfile has (a tool or a whole server),
+`-` what only the left one has, and `~` a tool whose `schema_sha256` or `description_sha256`
+differs. Exit codes: 0 when the locks match, 1 when they differ, and 2 when a lockfile is
+missing, unreadable or invalid. Like every reporting command, `--json` prints one
+byte-stable document with `changes`, `summary`, `left` and `right`.
 
 ## How it works
 
@@ -219,7 +238,7 @@ against the lockfile:
 ```yaml
 repos:
   - repo: https://github.com/Matrinus/mcpcheck
-    rev: v0.6.0
+    rev: v0.7.0
     hooks:
       - id: mcpcheck-verify
 ```
@@ -254,8 +273,8 @@ silenced something.
 - **v0.3** — streamable HTTP and legacy SSE transports, pre-commit hook (done).
 - **v0.4** — SARIF export for code scanning (done).
 - **v0.5** — `policy.toml` for `verify`/`doctor` (done): accept known noise, errors stay fatal.
-- **v0.6** — `--watch`: re-check when the config changes.
-- **v0.7** — compare two machines: what one has that the other does not.
+- **v0.6** — `--watch`: re-check when the config changes (done).
+- **v0.7** — compare two machines (done).
 
 See [`docs/design.md`](docs/design.md) for the decisions behind v0.1.
 

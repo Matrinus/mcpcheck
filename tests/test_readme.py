@@ -84,8 +84,8 @@ def test_every_readme_command_is_in_demo_sh() -> None:
     assert missing == []
 
 
-def test_demo_sh_covers_all_five_subcommands() -> None:
-    for subcommand in ("config", "probe", "lock", "verify", "doctor"):
+def test_demo_sh_covers_all_six_subcommands() -> None:
+    for subcommand in ("config", "probe", "lock", "verify", "doctor", "compare"):
         assert f"mcpcheck {subcommand} " in DEMO_SH
 
 

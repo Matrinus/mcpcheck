@@ -6,6 +6,17 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-16
+
+### Added
+
+- `mcpcheck compare LEFT.lock.json RIGHT.lock.json` diffs two lockfiles from two machines,
+  oriented left → right: `+` for what only the right lock has, `-` for what only the left
+  one has, `~` for a tool whose schema or description hash differs. Exit 0 when the locks
+  match, 1 when they differ, 2 for a missing, unreadable or invalid lockfile.
+- `compare --json` prints one byte-stable document (`schema`, `changes`, `summary`,
+  `left`, `right`) with sorted keys and no timestamps, like the other reporting commands.
+
 ## [0.6.0] - 2026-12-06
 
 ### Added

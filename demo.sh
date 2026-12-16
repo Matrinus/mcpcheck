@@ -101,6 +101,10 @@ run_step verify 0 "mcpcheck verify --config mcp.json --lock mcp.lock.json" \
     "${MCPCHECK[@]}" verify --config mcp.json --lock mcp.lock.json
 run_step "verify-changed" 1 "mcpcheck verify --config mcp-v2.json --lock mcp.lock.json" \
     "${MCPCHECK[@]}" verify --config mcp-v2.json --lock mcp.lock.json
+run_step lock-v2 0 "mcpcheck lock --config mcp-v2.json -o mcp-v2.lock.json" \
+    "${MCPCHECK[@]}" lock --config mcp-v2.json -o mcp-v2.lock.json
+run_step compare 1 "mcpcheck compare mcp.lock.json mcp-v2.lock.json" \
+    "${MCPCHECK[@]}" compare mcp.lock.json mcp-v2.lock.json
 run_step doctor 0 "mcpcheck doctor --config mcp.json --security" \
     "${MCPCHECK[@]}" doctor --config mcp.json --security
 
@@ -108,4 +112,4 @@ if [ "$failed" -ne 0 ]; then
     say "demo failed: a step returned an unexpected exit code"
     exit 1
 fi
-say "all 6 steps behaved as expected"
+say "all 8 steps behaved as expected"
