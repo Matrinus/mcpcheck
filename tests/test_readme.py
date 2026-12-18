@@ -95,3 +95,11 @@ def test_pre_commit_rev_matches_the_package_version() -> None:
     rev = re.search(r"rev: v(\d+\.\d+\.\d+)", readme)
     assert rev is not None
     assert rev.group(1) == mcpcheck.__version__
+
+
+def test_action_snippet_pins_the_package_version() -> None:
+    """The `uses:` example must point at a tag that exists, like the hook rev."""
+    readme = (ROOT / "README.md").read_text()
+    uses = re.search(r"uses: Matrinus/mcpcheck@v(\d+\.\d+\.\d+)", readme)
+    assert uses is not None
+    assert uses.group(1) == mcpcheck.__version__

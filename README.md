@@ -199,7 +199,7 @@ failing the job on changes inside `fail-on` (`any` by default):
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: Matrinus/mcpcheck@v0.1.0
+- uses: Matrinus/mcpcheck@v0.7.0
   with:
     config: .mcp.json
     lock: mcp.lock.json
